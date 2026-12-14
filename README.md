@@ -16,7 +16,7 @@ cd engine && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" && .venv
 cd apps/desktop && npm install && npm run dev
 ```
 
-Sign-in needs your own OAuth client IDs: copy `apps/desktop/.env.example` to `.env` and fill them in.
+Sign-in uses Supabase Auth (see `docs/sign-in.md`); you can also continue without an account.
 See `docs/` for the system design, `CONTRIBUTING.md` for branch and commit rules.
 
 Status: 0.0.1 — early preview. Figures in the app are sample data until you connect a broker.

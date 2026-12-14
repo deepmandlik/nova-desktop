@@ -6,7 +6,8 @@ declare global {
       api: (method: string, route: string, body?: unknown) => Promise<any>;
       authConfigured: () => Promise<{ google: boolean; apple: boolean }>;
       signIn: (p: "google" | "apple") => Promise<User>;
-      devSignIn: () => Promise<User>;
+      localSignIn: () => Promise<User>;
+      signOut: () => Promise<void>;
       notify: (t: string, b: string) => Promise<void>;
       version: () => Promise<string>;
       dev: boolean;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.3 — 2026-12-14
+- Sign-in moved to Supabase Auth (Apple and Google), session encrypted on the Mac
+- New: Continue without an account — everything stays on this Mac
+- Sign out now ends the Supabase session
+
 ## 0.0.2 — 2026-12-14
 - Fix: app icon had a white square behind it; the corners are now transparent
 - Fix: macOS called the downloaded app "damaged"; builds are now ad-hoc signed, so it opens via Privacy & Security → Open Anyway

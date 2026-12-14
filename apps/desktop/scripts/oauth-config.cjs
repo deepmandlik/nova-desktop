@@ -1,7 +1,7 @@
-// Writes the public OAuth client IDs into the build so release apps can sign in. Secrets stay in CI env.
+// Lets a release point at another Supabase project via CI env. Defaults live in electron/auth.ts.
 const fs = require("node:fs");
-const keys = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "APPLE_SERVICES_ID", "APPLE_REDIRECT_URI"];
+const keys = ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"];
 const out = Object.fromEntries(keys.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
 fs.mkdirSync("dist-electron", { recursive: true });
 fs.writeFileSync("dist-electron/oauth.json", JSON.stringify(out));
-console.log(`oauth.json: ${Object.keys(out).join(", ") || "none set"}`);
+console.log(`oauth.json: ${Object.keys(out).join(", ") || "defaults"}`);

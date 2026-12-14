@@ -1,7 +1,7 @@
 {
   "name": "nova-desktop",
   "productName": "Nova",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Nova — your investing agent",
   "private": true,
   "main": "dist-electron/main.js",
@@ -77,6 +77,7 @@
     ]
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "lightweight-charts": "^5.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
