@@ -35,7 +35,7 @@ export default function App() {
   const pages: Record<Page, React.ReactElement> = {
     home: <Home go={setPage} />, talk: <Talk />, portfolio: <Portfolio />, chart: <ChartPage />,
     orders: <Orders />, strategies: <Strategies go={setPage} />, research: <Research />,
-    settings: <Settings user={user} onSignOut={() => { localStorage.removeItem("onboarded"); setUser(null); }} />,
+    settings: <Settings user={user} onSignOut={async () => { await window.nova.signOut(); localStorage.removeItem("onboarded"); setUser(null); }} />,
   };
   return (
     <div className="shell">

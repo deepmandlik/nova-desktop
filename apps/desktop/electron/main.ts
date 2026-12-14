@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
-import { configured, handleAppleCallback, signInWithApple, signInWithGoogle } from "./auth";
+import { handleCallback, localUser, signIn, signOut } from "./auth";
 import { Engine, startEngine } from "./engine";
 
 let engine: Engine | null = null;
@@ -42,8 +42,9 @@ function createWindow() {
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.setAsDefaultProtocolClient("nova");
-app.on("open-url", (e, url) => { e.preventDefault(); if (url.startsWith("nova://auth/apple")) handleAppleCallback(url); });
+if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient("nova", process.execPath, [path.resolve(process.argv[1])]);
+else app.setAsDefaultProtocolClient("nova");
+app.on("open-url", (e, url) => { e.preventDefault(); if (url.startsWith("nova://auth-callback")) { handleCallback(url); win?.show(); win?.focus(); } });
 
 app.whenReady().then(async () => {
   loadEnv();
@@ -53,13 +54,10 @@ app.whenReady().then(async () => {
     if (!/^\/v1\/[a-z0-9_/-]*(\?[\w=&.-]*)?$/i.test(route)) throw new Error("bad route");
     return api(method, route, body);
   });
-  ipcMain.handle("auth:configured", () => configured());
-  ipcMain.handle("auth:signin", async (_e, provider: "google" | "apple") => {
-    const u = provider === "google" ? await signInWithGoogle() : await signInWithApple();
-    win?.focus();
-    return api("POST", "/v1/auth/user", u);
-  });
-  ipcMain.handle("auth:dev", () => api("POST", "/v1/auth/user", { id: "local|dev", provider: "local", name: "Developer" }));
+  ipcMain.handle("auth:configured", () => ({ google: true, apple: true }));
+  ipcMain.handle("auth:signin", async (_e, provider: "google" | "apple") => api("POST", "/v1/auth/user", await signIn(provider)));
+  ipcMain.handle("auth:local", () => api("POST", "/v1/auth/user", localUser()));
+  ipcMain.handle("auth:signout", () => signOut());
   ipcMain.handle("notify", (_e, title: string, body: string) => new Notification({ title, body }).show());
   ipcMain.handle("app:version", () => app.getVersion());
   createWindow();

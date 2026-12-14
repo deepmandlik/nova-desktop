@@ -34,9 +34,9 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
 
   useEffect(() => { window.nova.authConfigured().then(setCfg); api.get<{ kind: string; installed: boolean }[]>("/v1/brain/detect").then((d) => setFound(Object.fromEntries(d.map((x) => [x.kind, x.installed])))).catch(() => {}); }, []);
 
-  async function signIn(p: "google" | "apple" | "dev") {
+  async function signIn(p: "google" | "apple" | "local") {
     setBusy(p); setErr(null);
-    try { const u = p === "dev" ? await window.nova.devSignIn() : await window.nova.signIn(p); setMe(u); next(); }
+    try { const u = p === "local" ? await window.nova.localSignIn() : await window.nova.signIn(p); setMe(u); next(); }
     catch (e) { setErr(String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")); }
     finally { setBusy(null); }
   }
@@ -83,8 +83,8 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <button style={big(dark ? "#fff" : "#000", dark ? "#000" : "#fff")} disabled={!!busy || !cfg.apple} onClick={() => signIn("apple")}><Apple />{busy === "apple" ? "Waiting for Apple…" : "Continue with Apple"}</button>
               <button style={big("var(--card)", "var(--ink)", "var(--line)")} disabled={!!busy || !cfg.google} onClick={() => signIn("google")}><Google />{busy === "google" ? "Waiting for Google…" : "Continue with Google"}</button>
-              {(!cfg.apple || !cfg.google) && <span className="mut" style={{ fontSize: 12, textAlign: "center" }}>{[!cfg.apple && "Apple", !cfg.google && "Google"].filter(Boolean).join(" and ")} sign-in is not set up in this build.</span>}
-              {window.nova.dev && <button className="btn" onClick={() => signIn("dev")}>Continue as developer (dev builds only)</button>}
+              {busy && busy !== "local" && <span className="mut" style={{ fontSize: 12.5, textAlign: "center" }}>Finish signing in in your browser, then come back here.</span>}
+              <button className="btn" style={{ height: 44, border: 0, background: "transparent", color: "var(--mut)" }} disabled={!!busy} onClick={() => signIn("local")}>Continue without an account</button>
               {err && <div className="err" role="alert">{err}</div>}
             </div>
             <div className="row" style={{ marginTop: 28, padding: "14px 16px", borderRadius: 12, background: "var(--gold-soft)", alignItems: "flex-start" }}>
