@@ -13,9 +13,9 @@ jobs:
     name: macOS DMG (arm64)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
       - name: Build engine (PyInstaller)
         working-directory: engine
@@ -24,7 +24,7 @@ jobs:
           pytest -q
           pyinstaller -y nova-engine.spec
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: apps/desktop/package-lock.json }
       - name: Check version matches tag
         if: startsWith(github.ref, 'refs/tags/')
@@ -47,6 +47,7 @@ jobs:
           npm ci
           if [ -z "$CSC_LINK" ]; then
             echo "::warning::No signing certificate set: building an unsigned DMG (right-click → Open on first launch)."
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             export CSC_IDENTITY_AUTO_DISCOVERY=false
             npm run dist
           else
