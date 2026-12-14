@@ -38,7 +38,7 @@ def seed(db: DB) -> None:
     d, v, b, rows, bench = date(2024, 7, 1), 40000.0, 100.0, [], []
     while d <= date.today():
         if d.weekday() < 5:
-            v *= 1 + 0.00055 + rnd.gauss(0, 0.011) + 0.002 * math.sin(len(rows) / 40)
+            v *= 1 + 0.0003 + rnd.gauss(0, 0.0095) + 0.002 * math.sin(len(rows) / 40)
             b *= 1 + 0.00045 + rnd.gauss(0, 0.009)
             flow = 2000.0 if d.day == 1 and rows else 0.0
             v += flow
