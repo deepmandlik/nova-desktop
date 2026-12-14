@@ -1,0 +1,98 @@
+{
+  "name": "nova-desktop",
+  "productName": "Nova",
+  "version": "0.0.1",
+  "description": "Nova — your investing agent",
+  "private": true,
+  "main": "dist-electron/main.js",
+  "author": "Nova",
+  "scripts": {
+    "dev": "npm run build:main && concurrently -k \"vite\" \"wait-on tcp:5173 && cross-env NOVA_DEV=1 electron .\"",
+    "build:main": "tsc -p tsconfig.electron.json && node scripts/oauth-config.cjs",
+    "build": "tsc -p tsconfig.json --noEmit && vite build && npm run build:main",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "test": "vitest run",
+    "dist": "npm run build && electron-builder --mac --publish never"
+  },
+  "build": {
+    "appId": "app.nova.desktop",
+    "productName": "Nova",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../../engine/dist/nova-engine",
+        "to": "engine",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "protocols": [
+      {
+        "name": "Nova",
+        "schemes": [
+          "nova"
+        ]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.finance",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": false
+    },
+    "dmg": {
+      "title": "Nova ${version}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "deepmandlik",
+        "repo": "nova-desktop",
+        "private": true
+      }
+    ]
+  },
+  "dependencies": {
+    "lightweight-charts": "^5.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "cross-env": "^10.1.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "wait-on": "^9.5.1"
+  }
+}

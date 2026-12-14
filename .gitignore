@@ -8,7 +8,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
-build/
+engine/build/
 engine/dist/
 .env
 .env.*
@@ -17,3 +17,4 @@ engine/dist/
 *.db-wal
 *.db-shm
 .DS_Store
+dist-electron/

@@ -1,5 +1,5 @@
 # PyInstaller spec: one-folder build so startup is fast. Run: pyinstaller nova-engine.spec
-a = Analysis(["nova_engine/__main__.py"], pathex=["."], hiddenimports=["uvicorn.logging", "uvicorn.loops.auto",
+a = Analysis(["run_engine.py"], pathex=["."], hiddenimports=["uvicorn.logging", "uvicorn.loops.auto",
              "uvicorn.protocols.http.auto", "uvicorn.protocols.websockets.auto", "uvicorn.lifespan.on",
              "nova_engine.mcp_server", "nova_engine.brokers.alpaca", "nova_engine.brokers.ibkr"])
 pyz = PYZ(a.pure)

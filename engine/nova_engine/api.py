@@ -63,6 +63,10 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
     secret = token if token is not None else os.environ.get("NOVA_TOKEN", "")
     app = FastAPI(title="Nova engine", version=__version__)
     app.state.svc = svc
+    if os.environ.get("NOVA_DEV_ORIGIN"):  # only for UI work in a plain browser; the app itself uses IPC
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app.add_middleware(CORSMiddleware, allow_origins=[os.environ["NOVA_DEV_ORIGIN"]], allow_methods=["*"], allow_headers=["*"])
 
     def auth(authorization: str = Header(default="")):
         if secret and authorization != f"Bearer {secret}":
