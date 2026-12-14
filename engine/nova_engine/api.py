@@ -1,0 +1,186 @@
+"""Local HTTP API on 127.0.0.1. Every request needs the per-launch token the app passes in."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import asdict
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from pydantic import BaseModel
+
+from . import __version__, brain
+from .db import DB
+from .risk import Limits
+from .seed import seed
+from .service import Service
+
+
+class CallIn(BaseModel):
+    symbol: str
+    side: str
+    entry: float
+    stop: float
+    target: float | None = None
+    qty: float
+    reasons: list[str] = []
+    strategy: str | None = None
+
+
+class DraftIn(BaseModel):
+    call_id: str
+    account_id: str
+
+
+class PlaceIn(BaseModel):
+    confirmed: bool = False
+
+
+class LimitsIn(BaseModel):
+    position_pct: float
+    risk_pct: float
+    open_risk_pct: float
+    daily_loss_pct: float
+    dd_halt_pct: float
+    confirmed: bool = False
+
+
+class UserIn(BaseModel):
+    id: str
+    provider: str
+    email: str | None = None
+    name: str | None = None
+
+
+class AskIn(BaseModel):
+    prompt: str
+
+
+def create_app(db_path: str | None = None, token: str | None = None, demo: bool = True) -> FastAPI:
+    db = DB(db_path or os.environ.get("NOVA_DB", os.path.expanduser("~/Library/Application Support/Nova/nova.db")))
+    if demo:
+        seed(db)
+    svc = Service(db)
+    secret = token if token is not None else os.environ.get("NOVA_TOKEN", "")
+    app = FastAPI(title="Nova engine", version=__version__)
+    app.state.svc = svc
+
+    def auth(authorization: str = Header(default="")):
+        if secret and authorization != f"Bearer {secret}":
+            raise HTTPException(401, "bad token")
+
+    def guard(fn):
+        try:
+            return fn()
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
+        except KeyError as e:
+            raise HTTPException(404, str(e)) from e
+
+    deps = [Depends(auth)]
+
+    @app.get("/v1/health")
+    def health():
+        return {"ok": True, "version": __version__}
+
+    @app.get("/v1/summary", dependencies=deps)
+    def summary():
+        return svc.summary()
+
+    @app.get("/v1/accounts", dependencies=deps)
+    def accounts():
+        return svc.accounts()
+
+    @app.get("/v1/positions", dependencies=deps)
+    def positions(account_id: str | None = None):
+        return svc.positions(account_id)
+
+    @app.get("/v1/nav", dependencies=deps)
+    def nav():
+        return svc.nav()
+
+    @app.get("/v1/transactions", dependencies=deps)
+    def transactions():
+        return db.q("SELECT * FROM transactions ORDER BY ts DESC LIMIT 500")
+
+    @app.get("/v1/calls", dependencies=deps)
+    def calls(status: str | None = None):
+        return svc.calls(status)
+
+    @app.post("/v1/calls", dependencies=deps)
+    def propose(c: CallIn):
+        return svc.propose_call(c.symbol, c.side, c.entry, c.stop, c.target, c.qty, c.reasons, c.strategy)
+
+    @app.post("/v1/calls/{cid}/skip", dependencies=deps)
+    def skip(cid: str):
+        svc.skip_call(cid)
+        return {"ok": True}
+
+    @app.get("/v1/orders", dependencies=deps)
+    def orders():
+        return svc.orders()
+
+    @app.post("/v1/orders/draft", dependencies=deps)
+    def draft(d: DraftIn):
+        return guard(lambda: svc.draft_order(d.call_id, d.account_id))
+
+    @app.post("/v1/orders/{oid}/place", dependencies=deps)
+    def place(oid: str, p: PlaceIn):
+        return guard(lambda: svc.place(oid, p.confirmed))
+
+    @app.get("/v1/limits", dependencies=deps)
+    def limits():
+        return asdict(svc.limits())
+
+    @app.put("/v1/limits", dependencies=deps)
+    def set_limits(li: LimitsIn):
+        d = li.model_dump()
+        confirmed = d.pop("confirmed")
+        return guard(lambda: asdict(svc.set_limits(Limits(**d), confirmed)))
+
+    @app.get("/v1/notifications", dependencies=deps)
+    def notifications():
+        return svc.notifications()
+
+    @app.post("/v1/notifications/read", dependencies=deps)
+    def read_all():
+        svc.mark_read()
+        return {"ok": True}
+
+    @app.post("/v1/auth/user", dependencies=deps)
+    def user(u: UserIn):
+        return svc.upsert_user(u.id, u.provider, u.email, u.name)
+
+    @app.get("/v1/auth/user", dependencies=deps)
+    def me():
+        return svc.current_user()
+
+    @app.get("/v1/settings/{key}", dependencies=deps)
+    def get_setting(key: str):
+        return {"key": key, "value": db.setting(key)}
+
+    @app.put("/v1/settings/{key}", dependencies=deps)
+    def put_setting(key: str, body: dict):
+        if key in {"live_mode"} and not body.get("confirmed"):
+            raise HTTPException(403, "needs confirmation")
+        db.set_setting(key, body.get("value"))
+        db.audit("user", "settings.set", {"key": key})
+        return {"ok": True}
+
+    @app.get("/v1/brain/detect", dependencies=deps)
+    def detect():
+        return brain.detect()
+
+    @app.post("/v1/brain/ask", dependencies=deps)
+    def ask(a: AskIn):
+        kind = (db.setting("brain") or {}).get("kind", "claude-code")
+        url = os.environ.get("NOVA_ENGINE_URL", "http://127.0.0.1:8765")
+        try:
+            return {"answer": brain.ask(a.prompt, kind, url, secret)}
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(503, str(e)) from e
+
+    @app.get("/v1/audit", dependencies=deps)
+    def audit():
+        return db.q("SELECT * FROM audit_log ORDER BY id DESC LIMIT 200")
+
+    return app
