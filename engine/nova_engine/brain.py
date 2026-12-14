@@ -26,7 +26,8 @@ def detect() -> list[dict]:
 
 
 def _mcp_config(engine_url: str, token: str) -> str:
-    cfg = {"mcpServers": {"nova": {"command": sys.executable, "args": ["-m", "nova_engine.mcp_server"],
+    args = ["mcp"] if getattr(sys, "frozen", False) else ["-m", "nova_engine", "mcp"]
+    cfg = {"mcpServers": {"nova": {"command": sys.executable, "args": args,
                                    "env": {"NOVA_ENGINE_URL": engine_url, "NOVA_TOKEN": token}}}}
     f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
     json.dump(cfg, f)

@@ -11,6 +11,13 @@ from .api import create_app
 
 
 def main() -> None:
+    import sys
+
+    if len(sys.argv) > 1 and sys.argv[1] == "mcp":
+        from .mcp_server import main as mcp_main
+
+        mcp_main()
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=int(os.environ.get("NOVA_PORT", 8765)))
     ap.add_argument("--db", default=os.environ.get("NOVA_DB"))
