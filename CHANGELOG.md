@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.0.2 — 2026-12-14
+- Fix: app icon had a white square behind it; the corners are now transparent
+
 ## 0.0.1 — 2026-12-14
 First preview.
 - Python engine: SQLite storage, risk gate, paper / Alpaca / IBKR Client Portal adapters, Nova MCP server, brain runner
