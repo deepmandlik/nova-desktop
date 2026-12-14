@@ -46,10 +46,11 @@ jobs:
         run: |
           npm ci
           if [ -z "$CSC_LINK" ]; then
-            echo "::warning::No signing certificate set: building an unsigned DMG (right-click → Open on first launch)."
+            echo "::warning::No Developer ID certificate set: ad-hoc signing (users allow it once in System Settings)."
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
-            export CSC_IDENTITY_AUTO_DISCOVERY=false
-            npm run dist
+            npm run build
+            # Unsigned arm64 apps show as "damaged"; an ad-hoc signature gets the normal "Open Anyway" path instead.
+            npx electron-builder --mac --publish never -c.mac.identity=-
           else
             npm run build
             npx electron-builder --mac --publish never -c.mac.notarize=true
@@ -67,6 +68,10 @@ jobs:
         with:
           name: Nova ${{ github.ref_name }}
           generate_release_notes: true
+          body: |
+            **First launch (until the app is notarized):** open the DMG, drag Nova to Applications, open it once,
+            then go to System Settings → Privacy & Security → **Open Anyway**.
+            If macOS still says the app is damaged, run `xattr -cr /Applications/Nova.app` in Terminal.
           prerelease: ${{ startsWith(github.ref_name, 'v0.') }}
           files: |
             apps/desktop/release/*.dmg
