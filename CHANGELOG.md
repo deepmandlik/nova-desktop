@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.4 — 2026-12-14
+- New: sign in or create an account with email and password (Supabase Auth)
+- Forgot password sends a reset link; email users can change their password in Settings → Account
+
 ## 0.0.3 — 2026-12-14
 - Sign-in moved to Supabase Auth (Apple and Google), session encrypted on the Mac
 - New: Continue without an account — everything stays on this Mac

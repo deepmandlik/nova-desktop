@@ -7,6 +7,11 @@ Users can also choose **Continue without an account**.
 Flow: app → `signInWithOAuth` (PKCE) → system browser → Google/Apple → Supabase → `nova://auth-callback?code=…`
 → app exchanges the code; the session is stored encrypted with macOS safeStorage.
 
+## Email and password
+On by default. New accounts get a confirmation email whose link opens Nova (`nova://auth-callback`) and signs them in.
+Forgot password sends a reset link the same way. Supabase's built-in mailer is rate-limited (a few emails an hour):
+set up custom SMTP under Authentication → Emails before real users arrive.
+
 ## One-time dashboard setup
 1. Authentication → URL Configuration → **Redirect URLs**: add `nova://auth-callback`.
 2. Authentication → Sign In / Providers → **Google**: enable, paste a Google OAuth client

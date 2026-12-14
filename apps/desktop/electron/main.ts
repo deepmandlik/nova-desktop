@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
-import { handleCallback, localUser, signIn, signOut } from "./auth";
+import { emailSignIn, emailSignUp, handleCallback, localUser, resetPassword, signIn, signOut, updatePassword } from "./auth";
 import { Engine, startEngine } from "./engine";
 
 let engine: Engine | null = null;
@@ -44,7 +44,15 @@ function createWindow() {
 if (!app.requestSingleInstanceLock()) app.quit();
 if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient("nova", process.execPath, [path.resolve(process.argv[1])]);
 else app.setAsDefaultProtocolClient("nova");
-app.on("open-url", (e, url) => { e.preventDefault(); if (url.startsWith("nova://auth-callback")) { handleCallback(url); win?.show(); win?.focus(); } });
+app.on("open-url", (e, url) => { e.preventDefault(); if (url.startsWith("nova://auth-callback")) onAuthLink(url); });
+
+/** Email confirmation and password-reset links arrive here with no sign-in in progress. */
+async function onAuthLink(url: string) {
+  win?.show(); win?.focus();
+  const r = await handleCallback(url);
+  if (r.user) { const saved = await api("POST", "/v1/auth/user", r.user).catch(() => r.user); win?.webContents.send("auth:changed", { user: saved, recovery: r.recovery }); }
+  else if (r.error) win?.webContents.send("auth:changed", { error: r.error });
+}
 
 app.whenReady().then(async () => {
   loadEnv();
@@ -56,6 +64,13 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle("auth:configured", () => ({ google: true, apple: true }));
   ipcMain.handle("auth:signin", async (_e, provider: "google" | "apple") => api("POST", "/v1/auth/user", await signIn(provider)));
+  ipcMain.handle("auth:email-in", async (_e, email: string, password: string) => api("POST", "/v1/auth/user", await emailSignIn(email, password)));
+  ipcMain.handle("auth:email-up", async (_e, name: string, email: string, password: string) => {
+    const r = await emailSignUp(name, email, password);
+    return r.user ? { user: await api("POST", "/v1/auth/user", r.user) } : r;
+  });
+  ipcMain.handle("auth:reset", (_e, email: string) => resetPassword(email));
+  ipcMain.handle("auth:password", (_e, password: string) => updatePassword(password));
   ipcMain.handle("auth:local", () => api("POST", "/v1/auth/user", localUser()));
   ipcMain.handle("auth:signout", () => signOut());
   ipcMain.handle("notify", (_e, title: string, body: string) => new Notification({ title, body }).show());
