@@ -65,19 +65,56 @@ export async function signIn(provider: "google" | "apple"): Promise<SignedInUser
   });
 }
 
-/** Handles nova://auth-callback?code=… (or ?error_description=…) from the browser. */
-export async function handleCallback(url: string) {
+/**
+ * Handles nova://auth-callback?code=… from the browser: OAuth sign-ins, email confirmations and password-reset links.
+ * Returns the user when nobody was waiting (email links), so the caller can tell the window.
+ */
+export async function handleCallback(url: string): Promise<{ user?: SignedInUser; error?: string; recovery?: boolean }> {
   const p = pending;
   pending = null;
-  if (!p) return;
   const u = new URL(url);
   const err = u.searchParams.get("error_description") ?? new URLSearchParams(u.hash.slice(1)).get("error_description");
-  if (err) return p.reject(new Error(err));
   const code = u.searchParams.get("code");
-  if (!code) return p.reject(new Error("No sign-in code came back."));
-  const { data, error } = await supabase().auth.exchangeCodeForSession(code);
-  if (error || !data.user) return p.reject(new Error(error?.message ?? "sign-in failed"));
-  p.resolve(toUser(data.user));
+  let result: { user?: SignedInUser; error?: string; recovery?: boolean };
+  if (err || !code) result = { error: err ?? "No sign-in code came back." };
+  else {
+    const { data, error } = await supabase().auth.exchangeCodeForSession(code);
+    result = error || !data.user ? { error: error?.message ?? "sign-in failed" } : { user: toUser(data.user), recovery: u.searchParams.get("type") === "recovery" };
+  }
+  if (p) {
+    result.user ? p.resolve(result.user) : p.reject(new Error(result.error));
+    return {};
+  }
+  return result;
+}
+
+const friendly = (m: string) =>
+  /invalid login/i.test(m) ? "That email and password don't match." :
+  /not confirmed/i.test(m) ? "Confirm your email first: open the link we sent you." :
+  /already registered/i.test(m) ? "An account with this email already exists. Sign in instead." : m;
+
+export async function emailSignIn(email: string, password: string): Promise<SignedInUser> {
+  const { data, error } = await supabase().auth.signInWithPassword({ email, password });
+  if (error || !data.user) throw new Error(friendly(error?.message ?? "sign-in failed"));
+  return toUser(data.user);
+}
+
+/** Creates the account. If email confirmation is on, returns needsConfirm and the user signs in from the email link. */
+export async function emailSignUp(name: string, email: string, password: string): Promise<{ user?: SignedInUser; needsConfirm?: boolean }> {
+  const { data, error } = await supabase().auth.signUp({ email, password, options: { data: { full_name: name }, emailRedirectTo: REDIRECT } });
+  if (error) throw new Error(friendly(error.message));
+  if (data.session && data.user) return { user: toUser(data.user) };
+  return { needsConfirm: true };
+}
+
+export async function resetPassword(email: string) {
+  const { error } = await supabase().auth.resetPasswordForEmail(email, { redirectTo: `${REDIRECT}?type=recovery` });
+  if (error) throw new Error(error.message);
+}
+
+export async function updatePassword(password: string) {
+  const { error } = await supabase().auth.updateUser({ password });
+  if (error) throw new Error(error.message);
 }
 
 export async function currentUser(): Promise<SignedInUser | null> {

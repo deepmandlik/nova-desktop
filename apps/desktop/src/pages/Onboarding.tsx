@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, Limits, User } from "../api";
+import { api, cleanErr, Limits, User } from "../api";
 import hero from "../assets/nova-hero.webp";
 import { Logo } from "../components/ui";
 
@@ -32,6 +32,9 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
   const idx = STEPS.findIndex(([k]) => k === step);
   const next = () => setStep(STEPS[Math.min(idx + 1, STEPS.length - 1)][0]);
 
+  useEffect(() => window.nova.onAuthChanged((e) => {
+    if (e.user) { setMe(e.user); setStep("broker"); } else if (e.error) setErr(e.error);
+  }), []);
   useEffect(() => { window.nova.authConfigured().then(setCfg); api.get<{ kind: string; installed: boolean }[]>("/v1/brain/detect").then((d) => setFound(Object.fromEntries(d.map((x) => [x.kind, x.installed])))).catch(() => {}); }, []);
 
   async function signIn(p: "google" | "apple" | "local") {
@@ -83,7 +86,9 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <button style={big(dark ? "#fff" : "#000", dark ? "#000" : "#fff")} disabled={!!busy || !cfg.apple} onClick={() => signIn("apple")}><Apple />{busy === "apple" ? "Waiting for Apple…" : "Continue with Apple"}</button>
               <button style={big("var(--card)", "var(--ink)", "var(--line)")} disabled={!!busy || !cfg.google} onClick={() => signIn("google")}><Google />{busy === "google" ? "Waiting for Google…" : "Continue with Google"}</button>
-              {busy && busy !== "local" && <span className="mut" style={{ fontSize: 12.5, textAlign: "center" }}>Finish signing in in your browser, then come back here.</span>}
+              <div className="row" style={{ gap: 14, margin: "8px 0", fontSize: 12.5, color: "var(--mut)" }}><span style={{ flex: 1, height: 1, background: "var(--line)" }} />or use email<span style={{ flex: 1, height: 1, background: "var(--line)" }} /></div>
+              <EmailForm busy={busy} setBusy={setBusy} onUser={(u) => { setMe(u); next(); }} />
+              {busy && busy !== "local" && busy !== "email" && <span className="mut" style={{ fontSize: 12.5, textAlign: "center" }}>Finish signing in in your browser, then come back here.</span>}
               <button className="btn" style={{ height: 44, border: 0, background: "transparent", color: "var(--mut)" }} disabled={!!busy} onClick={() => signIn("local")}>Continue without an account</button>
               {err && <div className="err" role="alert">{err}</div>}
             </div>
@@ -134,5 +139,51 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
         </div>
       </main>
     </div>
+  );
+}
+
+const field: React.CSSProperties = { height: 46, padding: "0 14px", borderRadius: 12, border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink)", fontSize: 15, width: "100%", boxSizing: "border-box" };
+
+function EmailForm({ busy, setBusy, onUser }: { busy: string | null; setBusy: (b: string | null) => void; onUser: (u: User) => void }) {
+  const [mode, setMode] = useState<"in" | "up">("in");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [pw, setPw] = useState("");
+  const [msg, setMsg] = useState<{ ok?: string; err?: string }>({});
+  const valid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) && pw.length >= (mode === "up" ? 8 : 1) && (mode === "in" || name.trim());
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!valid) return;
+    setBusy("email"); setMsg({});
+    try {
+      if (mode === "in") onUser(await window.nova.emailSignIn(email, pw));
+      else {
+        const r = await window.nova.emailSignUp(name.trim(), email, pw);
+        if (r.user) onUser(r.user);
+        else setMsg({ ok: `We sent a confirmation link to ${email}. Open it on this Mac to finish.` });
+      }
+    } catch (x) { setMsg({ err: cleanErr(x) }); } finally { setBusy(null); }
+  }
+  async function forgot() {
+    if (!email) return setMsg({ err: "Enter your email first." });
+    try { await window.nova.resetPassword(email); setMsg({ ok: `If ${email} has an account, a reset link is on its way.` }); } catch (x) { setMsg({ err: cleanErr(x) }); }
+  }
+  return (
+    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {mode === "up" && <label className="mut" style={{ fontSize: 12.5, display: "grid", gap: 6 }}>Name<input style={field} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></label>}
+      <label className="mut" style={{ fontSize: 12.5, display: "grid", gap: 6 }}>Email<input style={field} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" autoComplete="email" /></label>
+      <label className="mut" style={{ fontSize: 12.5, display: "grid", gap: 6 }}>
+        <span className="row" style={{ justifyContent: "space-between" }}>Password{mode === "in" && <button type="button" onClick={forgot} style={{ border: 0, background: "none", color: "var(--accent)", fontSize: 12.5, padding: 0 }}>Forgot password?</button>}</span>
+        <input style={field} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete={mode === "up" ? "new-password" : "current-password"} placeholder={mode === "up" ? "At least 8 characters" : ""} />
+      </label>
+      <button className="btn dark" style={{ height: 48, borderRadius: 12, fontSize: 15 }} disabled={!valid || !!busy}>{busy === "email" ? "One moment…" : mode === "in" ? "Sign in" : "Create account"}</button>
+      {msg.ok && <div className="pill up" style={{ padding: "10px 12px", borderRadius: 10, fontWeight: 500, fontSize: 13 }}>{msg.ok}</div>}
+      {msg.err && <div className="err" role="alert">{msg.err}</div>}
+      <span className="mut" style={{ fontSize: 13, textAlign: "center" }}>
+        {mode === "in" ? "New to Nova? " : "Already have an account? "}
+        <button type="button" onClick={() => { setMode(mode === "in" ? "up" : "in"); setMsg({}); }} style={{ border: 0, background: "none", color: "var(--accent)", fontWeight: 600, padding: 0 }}>{mode === "in" ? "Create an account" : "Sign in"}</button>
+      </span>
+    </form>
   );
 }

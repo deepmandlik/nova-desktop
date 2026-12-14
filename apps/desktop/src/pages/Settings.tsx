@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Account, api, Limits, Note, User, useData } from "../api";
+import { Account, api, cleanErr, Limits, Note, User, useData } from "../api";
 import { Header, Tabs, Toggle } from "../components/ui";
 
 type T = "brain" | "research" | "brokers" | "skills" | "notifications" | "account";
@@ -124,9 +124,22 @@ function AccountTab({ user, onSignOut }: { user: User; onSignOut: () => void }) 
       <div className="setrow"><span className="mut">Name</span><span>{user.name ?? "—"}</span></div>
       <div className="setrow"><span className="mut">Email</span><span>{user.email ?? "—"}</span></div>
       <div className="setrow"><span className="mut">Signed in with</span><span style={{ textTransform: "capitalize" }}>{user.provider}</span></div>
+      {user.provider === "email" && <ChangePassword />}
       <div className="setrow"><span className="mut">Data</span><span>Stored on this Mac (SQLite)</span></div>
       <div className="setrow"><span className="mut">Version</span><span>Nova {ver}</span></div>
       <div className="setrow"><span /><button className="btn" onClick={onSignOut}>Sign out</button></div>
     </Group>
+  );
+}
+
+function ChangePassword() {
+  const [pw, setPw] = useState("");
+  const [msg, setMsg] = useState("");
+  return (
+    <div className="setrow"><span className="mut">Password</span>
+      <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="New password (8+ characters)" aria-label="New password" style={{ height: 30, borderRadius: 6, border: "1px solid var(--line)", background: "var(--bg)", padding: "0 8px", width: 220 }} />
+      <button className="btn" disabled={pw.length < 8} onClick={async () => { try { await window.nova.updatePassword(pw); setPw(""); setMsg("Changed"); } catch (e) { setMsg(cleanErr(e)); } }}>Change</button>
+      {msg && <span className="mut" style={{ fontSize: 12 }}>{msg}</span>}
+    </div>
   );
 }

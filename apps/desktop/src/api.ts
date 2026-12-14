@@ -7,6 +7,11 @@ declare global {
       authConfigured: () => Promise<{ google: boolean; apple: boolean }>;
       signIn: (p: "google" | "apple") => Promise<User>;
       localSignIn: () => Promise<User>;
+      emailSignIn: (email: string, password: string) => Promise<User>;
+      emailSignUp: (name: string, email: string, password: string) => Promise<{ user?: User; needsConfirm?: boolean }>;
+      resetPassword: (email: string) => Promise<void>;
+      updatePassword: (password: string) => Promise<void>;
+      onAuthChanged: (cb: (e: { user?: User; error?: string; recovery?: boolean }) => void) => () => void;
       signOut: () => Promise<void>;
       notify: (t: string, b: string) => Promise<void>;
       version: () => Promise<string>;
@@ -49,3 +54,6 @@ export function useData<T>(route: string | null, deps: unknown[] = []) {
 export const usd = (n: number, d = 0) => (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 export const pct = (n: number, d = 1, sign = true) => (sign && n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n * 100).toFixed(d) + "%";
 export const num = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+/** Strips Electron's "Error invoking remote method …: Error:" prefix. */
+export const cleanErr = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
