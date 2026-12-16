@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.5 — 2026-12-16
+- Google sign-in live (Supabase web client)
+- CI and release actions updated to their latest versions
+
 ## 0.0.4 — 2026-12-14
 - New: sign in or create an account with email and password (Supabase Auth)
 - Forgot password sends a reset link; email users can change their password in Settings → Account
