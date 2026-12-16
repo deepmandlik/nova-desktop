@@ -1,3 +1,3 @@
 """Nova engine: the only process that talks to brokers and holds the risk gate."""
 
-__version__ = "0.0.4"
+__version__ = "0.0.5"
