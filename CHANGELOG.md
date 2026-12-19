@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.8 — 2026-12-20
+- Fixed: Nova couldn't find Claude Code when opened from Finder, or said "Not logged in"
+- Sign in with Claude opens Terminal and runs Claude Code's own login (same as /login)
+- Settings → Tools: choose which of your MCP servers Nova's chats may use; only Nova is on by default
+- Pick the model (Opus, Sonnet, Haiku) in Talk and Settings
+- Choose your main broker for trade plans
+- New Home, AI & voice settings, all five Portfolio tabs (new Trades tab), Strategies and strategy detail (sample data)
+
 ## 0.0.7 — 2026-12-19
 - Connect Claude Code: Nova finds it, signs in through Claude's own browser login, and asks you what it may do
 - See your Claude Code MCP servers, and add Nova's own MCP server to Claude Code (read and propose plans only)
