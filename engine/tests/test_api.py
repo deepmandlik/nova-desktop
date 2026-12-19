@@ -59,3 +59,40 @@ def test_nav_flow_immune():
     rows = unitize([("d1", 100, 0), ("d2", 300, 200), ("d3", 300, 0)])
     assert abs(rows[1]["nav_per_unit"] - 100) < 1e-9
     assert max_drawdown([100, 120, 90, 130]) == pytest.approx(0.25)
+
+
+def test_claude_mcp_token_scoped(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from nova_engine import claude_code
+    from nova_engine.api import create_app
+
+    app = create_app(str(tmp_path / "n.db"), token="T")
+    c = TestClient(app)
+    full = {"Authorization": "Bearer T"}
+    mt = app.state.svc.db.setting("mcp_token")
+    mh = {"Authorization": f"Bearer {mt}"}
+    assert c.get("/v1/summary", headers=mh).status_code == 403  # no consent yet
+    assert c.post("/v1/claude/consent", json={"scopes": ["propose_plans"]}, headers=full).status_code == 400
+    assert c.post("/v1/claude/consent", json={"scopes": ["read_portfolio"]}, headers=full).status_code == 200
+    assert c.get("/v1/summary", headers=mh).status_code == 200
+    assert c.get("/v1/orders", headers=mh).status_code == 403
+    assert c.put("/v1/limits", json={}, headers=mh).status_code == 403
+    assert c.post("/v1/calls", json={"symbol": "X", "side": "buy", "entry": 1, "stop": 0.9, "qty": 1}, headers=mh).status_code == 403
+    app.state.write_discovery("http://127.0.0.1:1")
+    assert (tmp_path / "engine.json").stat().st_mode & 0o777 == 0o600
+    c.post("/v1/claude/revoke", headers=full)
+    assert c.get("/v1/summary", headers=mh).status_code == 403
+    monkeypatch.setattr(claude_code, "_bin", lambda: (_ for _ in ()).throw(claude_code.ClaudeError("not_installed", "no")))
+    assert c.get("/v1/claude/status", headers=full).json()["state"] == "not_installed"
+    assert c.get("/v1/claude/mcp", headers=full).status_code == 424
+
+
+def test_parse_mcp_list():
+    from nova_engine.claude_code import parse_mcp_list
+
+    rows = parse_mcp_list("Checking MCP server health…\n\nclaude.ai Notion: https://x - ✔ Connected\n"
+                          "nova: /a/py -m nova_engine mcp - ✔ Connected\nctrader: http://127.0.0.1:9876/mcp/ (HTTP) - ✗ Failed to connect\n"
+                          "gh: npx gh - ! Needs authentication\n")
+    assert [r["state"] for r in rows] == ["connected", "connected", "failed", "needs_auth"]
+    assert rows[0]["source"] == "claude.ai" and rows[1]["is_nova"] and rows[2]["transport"] == "http"

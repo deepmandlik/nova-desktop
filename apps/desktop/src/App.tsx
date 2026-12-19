@@ -1,6 +1,7 @@
 import type React from "react";
 import { useEffect, useState } from "react";
-import { api, Call, User } from "./api";
+import { api, Call, cleanErr, User } from "./api";
+import { Boundary, ErrorScreen } from "./components/ErrorScreen";
 import { I, Page, Sidebar } from "./components/Sidebar";
 import { ChartPage } from "./pages/Chart";
 import { Home } from "./pages/Home";
@@ -13,17 +14,23 @@ import { Strategies } from "./pages/Strategies";
 import { Talk } from "./pages/Talk";
 
 export default function App() {
+  const [boot, setBoot] = useState<{ ok: boolean; error: string | null } | null>(null);
   const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [userErr, setUserErr] = useState<string | null>(null);
   const [page, setPage] = useState<Page>("home");
   const [settings, setSettings] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(0);
   const [unread, setUnread] = useState(0);
+  const [online, setOnline] = useState(navigator.onLine);
   const [mini, setMini] = useState(() => localStorage.getItem("side-mini") === "1");
   const [theme, setTheme] = useState(() => localStorage.getItem("theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("theme", theme); }, [theme]);
   useEffect(() => { localStorage.setItem("side-mini", mini ? "1" : "0"); }, [mini]);
-  useEffect(() => { api.get<User | null>("/v1/auth/user").then(setUser).catch(() => setUser(null)); }, []);
+  const loadUser = () => { setUserErr(null); return api.get<User | null>("/v1/auth/user").then(setUser).catch((e) => setUserErr(cleanErr(e))); };
+  useEffect(() => { window.nova.boot().then((b) => { setBoot(b); if (b.ok) loadUser(); }); }, []);
+  useEffect(() => window.nova.onEngineLost((m) => setBoot({ ok: false, error: m })), []);
+  useEffect(() => { const off = () => setOnline(false), on = () => setOnline(true); addEventListener("offline", off); addEventListener("online", on); return () => { removeEventListener("offline", off); removeEventListener("online", on); }; }, []);
   useEffect(() => {
     if (!user) return;
     const t = () => {
@@ -44,7 +51,13 @@ export default function App() {
     return () => removeEventListener("keydown", k);
   }, []);
 
-  if (user === undefined) return <div className="empty">Starting Nova…</div>;
+  const retry = async () => { const b = await window.nova.retry(); setBoot(b); if (b.ok) await loadUser(); };
+  const details = async () => (await window.nova.log()) || "No engine output was captured.";
+  if (!boot) return <Starting />;
+  if (!boot.ok) return <EngineDown error={boot.error} retry={retry} details={details} />;
+  if (userErr) return <ErrorScreen title="Nova couldn't open your data" body="Your saved portfolio is still on this Mac. Try again, and if it keeps happening, restart Nova."
+    details={userErr} actions={[{ label: "Try again", primary: true, onClick: loadUser }, { label: "Restart engine", onClick: retry }]} />;
+  if (user === undefined) return <Starting />;
   if (!user || localStorage.getItem("onboarded") !== "1")
     return <Onboarding user={user} onDone={(u) => { localStorage.setItem("onboarded", "1"); setUser(u); }} />;
 
@@ -72,10 +85,25 @@ export default function App() {
       </header>
       <div className="shell">
         <Sidebar page={page} go={setPage} waiting={waiting} mini={mini} openSettings={(t) => setSettings(t ?? "general")} />
-        <main className="main">{pages[page]}</main>
+        <main className="main">
+          {!online && <div className="banner warn" role="status">You're offline. Prices and Claude won't update until you're back online. Your portfolio is still here.</div>}
+          <Boundary resetKey={page}>{pages[page]}</Boundary>
+        </main>
       </div>
       {settings && <Settings tab={settings} setTab={setSettings} onClose={() => setSettings(null)} user={user} theme={theme} setTheme={setTheme}
         onSignOut={async () => { await window.nova.signOut(); localStorage.removeItem("onboarded"); setSettings(null); setUser(null); }} />}
     </div>
   );
+}
+
+function Starting() {
+  return <div className="errscreen"><div className="drag errscreen-bar" /><div className="errscreen-body"><span className="spinner" aria-hidden="true" /><span className="mut">Starting Nova…</span></div></div>;
+}
+
+function EngineDown({ error, retry, details }: { error: string | null; retry: () => Promise<void>; details: () => Promise<string> }) {
+  const [log, setLog] = useState<string>("");
+  useEffect(() => { details().then(setLog); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <ErrorScreen title="Nova's engine isn't running" mood="worried"
+    body={<>{(error ?? "The part of Nova that keeps your portfolio didn’t start").replace(/\.?$/, ".")} Nothing was lost: your data stays on this Mac, and no orders were sent.</>}
+    details={log} actions={[{ label: "Start it again", primary: true, onClick: retry }, { label: "Quit Nova", onClick: () => window.close() }]} />;
 }

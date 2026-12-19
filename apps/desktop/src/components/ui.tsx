@@ -1,17 +1,12 @@
 import { ReactNode } from "react";
 
+/** Rising line with a dot: steady growth, Nova's mint. Replaces the old star mark. */
 export function Logo({ size = 30 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={{ flexShrink: 0, display: "block" }}>
-      <defs>
-        <linearGradient id="nvbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#16205A" /><stop offset="1" stopColor="#070A1C" /></linearGradient>
-        <radialGradient id="nvcore"><stop offset="0" stopColor="#FFF" /><stop offset=".35" stopColor="#FFB38A" /><stop offset="1" stopColor="#FF4A2E" stopOpacity="0" /></radialGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill="url(#nvbg)" />
-      <ellipse cx="16" cy="16" rx="12" ry="5.2" fill="none" stroke="#4F8BFF" strokeWidth="1.3" transform="rotate(-28 16 16)" opacity=".9" />
-      <circle cx="16" cy="16" r="7" fill="url(#nvcore)" />
-      <path d="M16 7.5 L17.1 14.9 L24.5 16 L17.1 17.1 L16 24.5 L14.9 17.1 L7.5 16 L14.9 14.9 Z" fill="#FFF" />
-      <circle cx="25.2" cy="11.2" r="1.3" fill="#7FB0FF" />
+      <rect width="32" height="32" rx="9" fill="#12352E" />
+      <path d="M7 22 L13 16 L17 19 L25 10" fill="none" stroke="#7ED9C3" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="25" cy="10" r="2.6" fill="#A8EAD9" />
     </svg>
   );
 }
@@ -67,4 +62,16 @@ export function LineChart({ series, height = 260, area = true }: { series: { val
 export function Spark({ values, color }: { values: number[]; color: string }) {
   const min = Math.min(...values), max = Math.max(...values), s = max - min || 1;
   return <svg width="80" height="24" viewBox="0 0 80 24"><polyline fill="none" stroke={color} strokeWidth="1.5" points={values.map((v, i) => `${(i / (values.length - 1)) * 80},${22 - ((v - min) / s) * 20}`).join(" ")} /></svg>;
+}
+
+/** Brand-coloured symbol tile. Real logos need a logo feed; until then a tile in the company's colour with its mark. */
+const LGM: Record<string, [string, string]> = {
+  VOO: ["#96151D", "V"], QQQ: ["#1C3F94", "Q"], TQQQ: ["#00599C", "TQ"], MSFT: ["#00A4EF", "M"], AAPL: ["#1D1D1F", "A"], NVDA: ["#76B900", "N"],
+  AVGO: ["#CC092F", "B"], COST: ["#E31837", "C"], GOOGL: ["#4285F4", "G"], GOOG: ["#4285F4", "G"], AMZN: ["#FF9900", "a"], AMD: ["#111111", "AMD"],
+  META: ["#0866FF", "M"], TSLA: ["#CC0000", "T"], ADBE: ["#FA0F00", "A"], "2914": ["#00A0E9", "JT"], "8306": ["#E60012", "MU"], SPY: ["#8C1515", "S"],
+  PLTR: ["#101010", "P"], JPM: ["#5A3E2B", "J"],
+};
+export function Tile({ symbol, size = 32 }: { symbol: string; size?: number }) {
+  const [bg, t] = LGM[symbol] ?? ["#5F6368", symbol.slice(0, 2)];
+  return <span aria-hidden="true" style={{ width: size, height: size, flexShrink: 0, borderRadius: Math.round(size * 0.3), background: bg, color: "#fff", display: "grid", placeItems: "center", fontSize: Math.round(size * (t.length > 2 ? 0.3 : 0.38)), fontWeight: 800, letterSpacing: -0.3 }}>{t}</span>;
 }

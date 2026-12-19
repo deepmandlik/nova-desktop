@@ -16,7 +16,7 @@ export const ICONS = {
   help: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01",
 };
 
-const ITEMS: [Page, string][] = [["home", "Home"], ["talk", "Talk"], ["portfolio", "Portfolio"], ["chart", "Chart"], ["orders", "Orders"], ["strategies", "Strategies"], ["research", "Research"]];
+const ITEMS: [Page, string][] = [["home", "Home"], ["talk", "Talk"], ["portfolio", "Portfolio"], ["chart", "Chart"], ["orders", "Plans"], ["strategies", "Strategies"], ["research", "Research"]];
 
 export function Sidebar({ page, go, waiting, mini, openSettings }: {
   page: Page; go: (p: Page) => void; waiting: number; mini: boolean; openSettings: (tab?: string) => void;
@@ -27,7 +27,7 @@ export function Sidebar({ page, go, waiting, mini, openSettings }: {
   const steps: [string, boolean, () => void][] = [
     ["Set your limits", true, () => openSettings("brokers")],
     ["Connect your AI", !!brain.data?.value, () => openSettings("brain")],
-    ["Place a paper trade", (orders.data ?? []).some((o) => o.state === "filled"), () => go("orders")],
+    ["Approve a paper plan", (orders.data ?? []).some((o) => o.state === "filled"), () => go("orders")],
     ["Connect a real broker", (accts.data ?? []).some((a) => a.kind !== "paper" && a.tradable), () => openSettings("brokers")],
   ];
   const done = steps.filter((s) => s[1]).length;

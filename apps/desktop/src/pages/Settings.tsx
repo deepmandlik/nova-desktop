@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Account, api, cleanErr, Limits, Note, User, useData } from "../api";
+import { ClaudeConnect } from "../components/ClaudeConnect";
 import { Toggle } from "../components/ui";
 
 const NAV: [string, string, string][] = [
@@ -88,21 +89,16 @@ function Privacy() {
 }
 
 function Brain() {
-  const det = useData<{ kind: string; installed: boolean; path: string | null }[]>("/v1/brain/detect");
-  const cur = useData<{ value: { kind: string } | null }>("/v1/settings/brain");
-  const [kind, setKind] = useState<string>();
-  useEffect(() => { if (cur.data?.value) setKind(cur.data.value.kind); }, [cur.data]);
-  const names: Record<string, [string, string]> = { "claude-code": ["Claude Code", "Your Claude login on this Mac · no API key"], codex: ["Codex", "Sign in with ChatGPT through Codex"], hermes: ["Hermes Agent", "Self-learning · needs an API key or local model"], local: ["Local model", "Ollama or LM Studio on this Mac"] };
-  const pick = async (k: string) => { setKind(k); await api.put("/v1/settings/brain", { value: { kind: k } }); };
   return (
-    <Group title="Choose Nova’s brain">
-      {(det.data ?? []).map((d) => (
-        <label key={d.kind} className="srow" style={{ cursor: "pointer", minHeight: 58 }}>
-          <input type="radio" name="brain" checked={kind === d.kind} onChange={() => pick(d.kind)} style={{ accentColor: "var(--accent)" }} />
-          <span><b style={{ fontWeight: 600 }}>{names[d.kind]?.[0] ?? d.kind}</b><div className="mut" style={{ fontSize: 12.5 }}>{names[d.kind]?.[1]}</div></span>
-          <span className={d.installed ? "up" : "mut"} style={{ fontSize: 12.5 }}>{d.installed ? "Found" : "Not installed"}</span>
-        </label>))}
-    </Group>
+    <>
+      <Group title="Claude Code">
+        <div style={{ padding: 4 }}><ClaudeConnect /></div>
+      </Group>
+      <Group title="Other brains">
+        {[["Codex", "Sign in with ChatGPT through Codex"], ["Local model", "Ollama or LM Studio on this Mac"], ["API key", "Anthropic, OpenAI, Gemini or OpenRouter"]].map(([a, b]) => (
+          <div key={a} className="srow" style={{ minHeight: 56 }}><span><b style={{ fontWeight: 600 }}>{a}</b><div className="mut" style={{ fontSize: 12.5 }}>{b}</div></span><span className="mut">Coming later</span></div>))}
+      </Group>
+    </>
   );
 }
 

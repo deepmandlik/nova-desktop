@@ -20,7 +20,7 @@ export function Home({ go, name }: { go: (p: Page) => void; name?: string }) {
           <Kpi label="Book value" value={usd(d.total)} note={`${d.positions} positions · ${usd(d.cash)} cash`} />
           <Kpi label="Today" value={pct(d.day_pct, 2)} tone={d.day_pct >= 0 ? "up" : "down"} note={usd(d.day_abs)} />
           <Kpi label="Since start" value={pct(d.twr)} tone="up" note={`SPY ${pct(d.bench_twr)}`} />
-          <Kpi label="Waiting for you" value={String(calls.data?.length ?? 0)} note="calls in Orders" />
+          <Kpi label="Waiting for you" value={String(calls.data?.length ?? 0)} note="plans to review" />
         </div>
         <div className="grid" style={{ gridTemplateColumns: "minmax(0,1.6fr) minmax(0,1fr)" }}>
           <section className="card pad">
