@@ -13,5 +13,9 @@ contextBridge.exposeInMainWorld("nova", {
   signOut: () => ipcRenderer.invoke("auth:signout"),
   notify: (title: string, body: string) => ipcRenderer.invoke("notify", title, body),
   version: () => ipcRenderer.invoke("app:version"),
+  boot: () => ipcRenderer.invoke("app:boot"),
+  retry: () => ipcRenderer.invoke("app:retry"),
+  log: () => ipcRenderer.invoke("app:log"),
+  onEngineLost: (cb: (msg: string) => void) => { const h = (_: unknown, m: string) => cb(m); ipcRenderer.on("engine:lost", h); return () => ipcRenderer.removeListener("engine:lost", h); },
   dev: process.argv.includes("--nova-dev"),
 });

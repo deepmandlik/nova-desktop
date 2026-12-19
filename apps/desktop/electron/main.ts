@@ -6,6 +6,27 @@ import { Engine, startEngine } from "./engine";
 
 let engine: Engine | null = null;
 let win: BrowserWindow | null = null;
+let bootError: string | null = null;
+let quitting = false;
+const engineLog: string[] = [];
+
+/** Starts the engine; on failure keeps the reason so the UI can show the error screen instead of a blank window. */
+async function boot() {
+  bootError = null;
+  try {
+    engine = await startEngine((l) => { engineLog.push(l); if (engineLog.length > 200) engineLog.shift(); if (process.env.NOVA_DEV) process.stdout.write("[engine] " + l); });
+    engine.proc.once("exit", (code) => {
+      if (quitting) return;
+      engine = null;
+      bootError = `Nova's engine stopped (exit code ${code ?? "unknown"}).`;
+      win?.webContents.send("engine:lost", bootError);
+    });
+  } catch (e) {
+    engine = null;
+    bootError = (e as Error).message || "Nova's engine did not start.";
+  }
+  return { ok: !bootError, error: bootError };
+}
 
 function loadEnv() {
   // Release builds carry the OAuth client IDs in oauth.json (written at build time); dev reads apps/desktop/.env.
@@ -20,14 +41,19 @@ function loadEnv() {
 }
 
 async function api(method: string, route: string, body?: unknown) {
-  if (!engine) throw new Error("engine not running");
+  if (!engine) throw new Error("ENGINE_DOWN: Nova's engine is not running.");
   const r = await fetch(engine.url + route, {
+    signal: AbortSignal.timeout(route.startsWith("/v1/claude/mcp") || route.startsWith("/v1/brain/ask") ? 200_000 : 60_000),
     method,
     headers: { Authorization: `Bearer ${engine.token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(data?.detail ?? `HTTP ${r.status}`);
+  if (!r.ok) {
+    const d = data?.detail;
+    // Structured errors keep their code so the UI can pick the right recovery screen.
+    throw new Error(typeof d === "object" && d ? `${d.code}: ${d.message}` : d ?? `HTTP ${r.status}`);
+  }
   return data;
 }
 
@@ -56,7 +82,10 @@ async function onAuthLink(url: string) {
 
 app.whenReady().then(async () => {
   loadEnv();
-  engine = await startEngine((l) => process.env.NOVA_DEV && process.stdout.write("[engine] " + l));
+  await boot();
+  ipcMain.handle("app:boot", () => ({ ok: !bootError && !!engine, error: bootError }));
+  ipcMain.handle("app:retry", async () => { engine?.proc.kill(); engine = null; return boot(); });
+  ipcMain.handle("app:log", () => engineLog.slice(-60).join(""));
   // Only these routes are reachable from the UI. The renderer never sees the token.
   ipcMain.handle("api", (_e, method: string, route: string, body?: unknown) => {
     if (!/^\/v1\/[a-z0-9_/-]*(\?[\w=&.-]*)?$/i.test(route)) throw new Error("bad route");
@@ -79,4 +108,4 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", () => engine?.proc.kill());
+app.on("before-quit", () => { quitting = true; engine?.proc.kill(); });

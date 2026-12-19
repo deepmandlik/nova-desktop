@@ -1,17 +1,12 @@
 import { ReactNode } from "react";
 
+/** Rising line with a dot: steady growth, Nova's mint. Replaces the old star mark. */
 export function Logo({ size = 30 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={{ flexShrink: 0, display: "block" }}>
-      <defs>
-        <linearGradient id="nvbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#16205A" /><stop offset="1" stopColor="#070A1C" /></linearGradient>
-        <radialGradient id="nvcore"><stop offset="0" stopColor="#FFF" /><stop offset=".35" stopColor="#FFB38A" /><stop offset="1" stopColor="#FF4A2E" stopOpacity="0" /></radialGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill="url(#nvbg)" />
-      <ellipse cx="16" cy="16" rx="12" ry="5.2" fill="none" stroke="#4F8BFF" strokeWidth="1.3" transform="rotate(-28 16 16)" opacity=".9" />
-      <circle cx="16" cy="16" r="7" fill="url(#nvcore)" />
-      <path d="M16 7.5 L17.1 14.9 L24.5 16 L17.1 17.1 L16 24.5 L14.9 17.1 L7.5 16 L14.9 14.9 Z" fill="#FFF" />
-      <circle cx="25.2" cy="11.2" r="1.3" fill="#7FB0FF" />
+      <rect width="32" height="32" rx="9" fill="#12352E" />
+      <path d="M7 22 L13 16 L17 19 L25 10" fill="none" stroke="#7ED9C3" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="25" cy="10" r="2.6" fill="#A8EAD9" />
     </svg>
   );
 }

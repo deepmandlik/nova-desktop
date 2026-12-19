@@ -30,7 +30,7 @@ export function Orders() {
   return (
     <div style={{ display: "flex", height: "100%" }}>
       <section style={{ width: 340, borderRight: "1px solid var(--line)", display: "flex", flexDirection: "column" }}>
-        <Header title="Orders" />
+        <Header title="Plans" />
         <div style={{ overflow: "auto" }}>
           <div className="mut" style={{ padding: "12px 16px 6px", fontSize: 11.5, fontWeight: 600 }}>NOVA'S CALLS · {open.length}</div>
           {open.length === 0 && <div className="empty">Nothing to do tonight.</div>}

@@ -24,7 +24,9 @@ def main() -> None:
     ap.add_argument("--no-demo", action="store_true")
     a = ap.parse_args()
     os.environ["NOVA_ENGINE_URL"] = f"http://127.0.0.1:{a.port}"
-    uvicorn.run(create_app(a.db, demo=not a.no_demo), host="127.0.0.1", port=a.port, log_level="warning")
+    app = create_app(a.db, demo=not a.no_demo)
+    app.state.write_discovery(os.environ["NOVA_ENGINE_URL"])
+    uvicorn.run(app, host="127.0.0.1", port=a.port, log_level="warning")
 
 
 if __name__ == "__main__":

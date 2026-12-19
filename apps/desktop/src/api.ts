@@ -15,6 +15,10 @@ declare global {
       signOut: () => Promise<void>;
       notify: (t: string, b: string) => Promise<void>;
       version: () => Promise<string>;
+      boot: () => Promise<{ ok: boolean; error: string | null }>;
+      retry: () => Promise<{ ok: boolean; error: string | null }>;
+      log: () => Promise<string>;
+      onEngineLost: (cb: (msg: string) => void) => () => void;
       dev: boolean;
     };
   }
@@ -57,3 +61,10 @@ export const num = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFrac
 
 /** Strips Electron's "Error invoking remote method …: Error:" prefix. */
 export const cleanErr = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+
+/** "code: message" errors from the engine, split so screens can pick a recovery. */
+export const errCode = (e: unknown) => { const m = cleanErr(e).match(/^([a-z_A-Z]+): (.*)$/s); return m ? { code: m[1], message: m[2] } : { code: "unknown", message: cleanErr(e) }; };
+
+export type ClaudeStatus = { installed: boolean; signed_in: boolean; version: string | null; method: string | null; plan: string | null; email: string | null;
+  state: "ready" | "not_signed_in" | "not_installed" | "error" | "timeout"; error: string | null; consent: { scopes: string[]; at: string } | null };
+export type McpRow = { name: string; source: "claude.ai" | "plugin" | "local"; transport: "http" | "stdio"; state: string; status: string; is_nova: boolean };
