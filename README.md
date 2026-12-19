@@ -20,3 +20,10 @@ Sign-in uses Supabase Auth (see `docs/sign-in.md`); you can also continue withou
 See `docs/` for the system design, `CONTRIBUTING.md` for branch and commit rules.
 
 Status: 0.0.1 — early preview. Figures in the app are sample data until you connect a broker.
+
+## Try changes locally before a release
+
+```bash
+./dev.sh            # whole app from source, UI hot-reloads
+./dev.sh --finder   # same, with the bare PATH an app opened from Finder gets
+```

@@ -2,11 +2,23 @@ import { useState } from "react";
 import { NavRow, pct, Position, Summary, Tx, usd, useData } from "../api";
 import { Header, Kpi, LineChart, Loading, Seg, Tabs, Tile } from "../components/ui";
 
-type T = "overview" | "holdings" | "returns" | "flows";
+type T = "overview" | "holdings" | "returns" | "flows" | "trades";
+// Sample round trips until a broker sync brings real ones.
+const TRIPS: [string, string, string, string, string, string, number, number][] = [
+  ["NVDA", "NVIDIA", "Mar 4 · $88", "Jun 18 · $131", "106 d", "Quality pullback", 860, 48.9],
+  ["AMD", "AMD", "Jul 9 · $162", "Aug 2 · $141", "24 d", "Breakout", -105, -13.0],
+  ["META", "Meta", "Feb 12 · $468", "May 21 · $472", "99 d", "Breakout", 12, 0.9],
+  ["COST", "Costco", "Jan 8 · $712", "Apr 30 · $801", "113 d", "Quality pullback", 267, 12.5],
+  ["TSLA", "Tesla", "Sep 3 · $221", "Sep 20 · $238", "17 d", "Earnings drift", 51, 7.7],
+  ["ADBE", "Adobe", "Apr 15 · $472", "Jun 3 · $441", "49 d", "Quality pullback", -93, -6.6],
+  ["AMZN", "Amazon", "Oct 1 · $185", "Nov 12 · $208", "42 d", "Breakout", 184, 12.4],
+  ["GOOG", "Alphabet", "May 6 · $168", "Jul 22 · $181", "77 d", "Quality pullback", 130, 7.7],
+];
 const COLORS = ["#0A66E8", "#16834A", "#8A5A10", "#7A4FD6", "#C8322B", "#2A9DA8", "#B4589A", "#6B6B70"];
 
 export function Portfolio() {
   const [tab, setTab] = useState<T>("overview");
+  const [tsub, setTsub] = useState<"trips" | "lots" | "fills">("trips");
   const [mode, setMode] = useState<"value" | "perf">("value");
   const s = useData<Summary>("/v1/summary");
   const nav = useData<NavRow[]>("/v1/nav");
@@ -28,7 +40,7 @@ export function Portfolio() {
   return (
     <>
       <Header title="Portfolio"><span className="pill warn">Sample data</span></Header>
-      <Tabs tabs={[["overview", "Overview"], ["holdings", "Holdings & allocation"], ["returns", "Returns & risk"], ["flows", "Deposits & income"]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[["overview", "Overview"], ["holdings", "Holdings & allocation"], ["returns", "Returns & risk"], ["flows", "Deposits & income"], ["trades", "Trades"]]} value={tab} onChange={setTab} />
       <div className="page">
         {tab === "overview" && <>
           <div className="grid k5">
@@ -100,6 +112,27 @@ export function Portfolio() {
               <div key={m.m} title={m.m} style={{ borderRadius: 8, padding: "8px 4px", textAlign: "center", fontSize: 12, background: m.r >= 0 ? "var(--up-soft)" : "var(--down-soft)", color: m.r >= 0 ? "var(--up)" : "var(--down)" }}>
                 <div className="mut" style={{ fontSize: 10.5 }}>{m.m.slice(2)}</div>{pct(m.r)}</div>))}</div>
           </section>
+        </>}
+        {tab === "trades" && <>
+          <div className="grid k4">
+            <Kpi label="Realised this year" value={usd(TRIPS.reduce((a, r) => a + r[6], 0))} tone="up" />
+            <Kpi label="Win rate" value={pct(TRIPS.filter((r) => r[6] > 0).length / TRIPS.length, 0, false)} />
+            <Kpi label="Average hold" value={`${Math.round(TRIPS.reduce((a, r) => a + parseInt(r[4]), 0) / TRIPS.length)} days`} />
+            <Kpi label="Trades closed" value={String(TRIPS.length)} />
+          </div>
+          <div className="card">
+            <div className="row" style={{ marginBottom: 10 }}><Seg value={tsub} onChange={setTsub} items={[["trips", "Round trips"], ["lots", "Open lots"], ["fills", "Fills"]]} /></div>
+            {tsub === "trips" && <table className="t"><thead><tr><th>Stock</th><th>Bought</th><th>Sold</th><th>Held</th><th>Strategy</th><th className="r">Result</th></tr></thead>
+              <tbody>{TRIPS.map((r) => <tr key={r[0]}><td><div className="row" style={{ gap: 10 }}><Tile symbol={r[0]} size={28} /><div><b>{r[0]}</b><div className="mut" style={{ fontSize: 12 }}>{r[1]}</div></div></div></td>
+                <td>{r[2]}</td><td>{r[3]}</td><td>{r[4]}</td><td>{r[5]}</td>
+                <td className={"r " + (r[6] >= 0 ? "up" : "down")}>{usd(r[6])} <span className="mut" style={{ fontSize: 12 }}>{r[7] > 0 ? "+" : ""}{r[7]}%</span></td></tr>)}</tbody></table>}
+            {tsub === "lots" && <table className="t"><thead><tr><th>Stock</th><th className="r">Qty</th><th className="r">Avg cost</th><th className="r">Last</th><th className="r">P&amp;L</th></tr></thead>
+              <tbody>{p.map((x) => <tr key={x.symbol}><td><div className="row" style={{ gap: 10 }}><Tile symbol={x.symbol} size={28} /><b>{x.symbol}</b></div></td><td className="r">{x.qty}</td><td className="r">{usd(x.avg_cost, 2)}</td><td className="r">{usd(x.last, 2)}</td><td className={"r " + (x.pnl >= 0 ? "up" : "down")}>{usd(x.pnl)}</td></tr>)}</tbody></table>}
+            {tsub === "fills" && ((tx.data ?? []).filter((t) => t.type === "trade").length
+              ? <table className="t"><thead><tr><th>Date</th><th>Symbol</th><th className="r">Qty</th><th className="r">Price</th><th className="r">Amount</th></tr></thead>
+                <tbody>{(tx.data ?? []).filter((t) => t.type === "trade").map((t) => <tr key={t.id}><td>{t.ts.slice(0, 10)}</td><td>{t.symbol}</td><td className="r">{t.qty}</td><td className="r">{t.price != null ? usd(t.price, 2) : "—"}</td><td className="r">{usd(t.amount, 2)}</td></tr>)}</tbody></table>
+              : <div className="mut" style={{ padding: 20, textAlign: "center" }}>No fills yet. Paper orders you place from Trade plans show up here.</div>)}
+          </div>
         </>}
         {tab === "flows" && <>
           <div className="grid k3">

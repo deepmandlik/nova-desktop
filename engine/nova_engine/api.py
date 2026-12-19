@@ -56,6 +56,7 @@ class UserIn(BaseModel):
 
 class AskIn(BaseModel):
     prompt: str
+    model: str = "default"
 
 
 class ConsentIn(BaseModel):
@@ -268,7 +269,11 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
         kind = (db.setting("brain") or {}).get("kind", "claude-code")
         url = os.environ.get("NOVA_ENGINE_URL", "http://127.0.0.1:8765")
         try:
-            return {"answer": brain.ask(a.prompt, kind, url, secret)}
+            if a.model not in brain.MODELS:
+                raise HTTPException(400, "unknown model")
+            return {"answer": brain.ask(a.prompt, kind, url, secret, model=a.model)}
+        except HTTPException:
+            raise
         except Exception as e:  # noqa: BLE001
             raise HTTPException(503, str(e)) from e
 

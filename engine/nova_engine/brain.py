@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
+
+from . import claude_code
 
 SYSTEM = (
     "You are Nova, a calm investing assistant inside a Mac app. Use the nova tools to read the user's portfolio. "
@@ -19,9 +20,9 @@ SYSTEM = (
 def detect() -> list[dict]:
     out = []
     for kind, binary in (("claude-code", "claude"), ("codex", "codex"), ("hermes", "hermes")):
-        path = shutil.which(binary)
+        path = claude_code.find(binary)
         out.append({"kind": kind, "installed": bool(path), "path": path})
-    out.append({"kind": "local", "installed": bool(shutil.which("ollama")), "path": shutil.which("ollama")})
+    out.append({"kind": "local", "installed": bool(claude_code.find("ollama")), "path": claude_code.find("ollama")})
     return out
 
 
@@ -35,20 +36,26 @@ def _mcp_config(engine_url: str, token: str) -> str:
     return f.name
 
 
-def ask(prompt: str, kind: str, engine_url: str, token: str, timeout: int = 180) -> str:
+MODELS = {"default": None, "opus": "opus", "sonnet": "sonnet", "haiku": "haiku"}
+
+
+def ask(prompt: str, kind: str, engine_url: str, token: str, timeout: int = 180, model: str = "default") -> str:
     if kind == "claude-code":
-        if not shutil.which("claude"):
-            raise RuntimeError("Claude Code is not installed")
-        cmd = ["claude", "-p", prompt, "--append-system-prompt", SYSTEM, "--mcp-config", _mcp_config(engine_url, token),
+        exe = claude_code.find("claude")
+        if not exe:
+            raise RuntimeError("Claude Code is not installed on this Mac. Install it from claude.com/code, then reopen Nova.")
+        cmd = [exe, "-p", prompt, "--append-system-prompt", SYSTEM, "--mcp-config", _mcp_config(engine_url, token),
                "--allowedTools", "mcp__nova", "--output-format", "text"]
+        if MODELS.get(model):
+            cmd += ["--model", MODELS[model]]
     elif kind == "codex":
-        if not shutil.which("codex"):
+        exe = claude_code.find("codex")
+        if not exe:
             raise RuntimeError("Codex is not installed")
-        cmd = ["codex", "exec", f"{SYSTEM}\n\n{prompt}"]
+        cmd = [exe, "exec", f"{SYSTEM}\n\n{prompt}"]
     else:
         raise RuntimeError(f"brain '{kind}' is not wired up yet")
-    env = dict(os.environ)
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=claude_code.env(), cwd=os.path.expanduser("~"))
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip()[-400:] or "brain failed")
     return r.stdout.strip()

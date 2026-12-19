@@ -21,20 +21,38 @@ class ClaudeError(RuntimeError):
         self.code = code
 
 
+# An app opened from Finder gets a bare PATH (/usr/bin:/bin...), so the CLI the user installed is not on it.
+EXTRA_DIRS = ["~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin", "~/.volta/bin"]
+
+
+def search_path() -> str:
+    dirs = [os.path.expanduser(d) for d in EXTRA_DIRS]
+    nvm = os.path.expanduser("~/.nvm/versions/node")
+    if os.path.isdir(nvm):
+        dirs += [os.path.join(nvm, v, "bin") for v in sorted(os.listdir(nvm), reverse=True)]
+    return os.pathsep.join([os.environ.get("PATH", ""), *dirs])
+
+
+def env() -> dict:
+    e = dict(os.environ)
+    e["PATH"] = search_path()
+    return e
+
+
+def find(binary: str) -> str | None:
+    return shutil.which(binary, path=search_path())
+
+
 def _bin() -> str:
-    path = shutil.which("claude")
+    path = find("claude")
     if not path:
-        for p in ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"):
-            p = os.path.expanduser(p)
-            if os.path.exists(p):
-                return p
         raise ClaudeError("not_installed", "Claude Code is not installed on this Mac.")
     return path
 
 
 def _run(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run([_bin(), *args], capture_output=True, text=True, timeout=timeout, cwd=os.path.expanduser("~"))
+        return subprocess.run([_bin(), *args], capture_output=True, text=True, timeout=timeout, cwd=os.path.expanduser("~"), env=env())
     except subprocess.TimeoutExpired as e:
         raise ClaudeError("timeout", f"Claude Code did not answer within {timeout} seconds.") from e
     except OSError as e:
@@ -68,7 +86,7 @@ def login() -> dict:
     """Starts Claude Code's own browser sign-in. The UI polls status() until signed_in."""
     try:
         subprocess.Popen([_bin(), "auth", "login"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True, cwd=os.path.expanduser("~"))
+                         start_new_session=True, cwd=os.path.expanduser("~"), env=env())
     except OSError as e:
         raise ClaudeError("failed", f"Could not start Claude Code sign-in: {e}") from e
     return {"started": True}
