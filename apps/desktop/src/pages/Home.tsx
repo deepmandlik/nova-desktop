@@ -2,13 +2,13 @@ import { Call, NavRow, Note, pct, Summary, usd, useData } from "../api";
 import { Page } from "../components/Sidebar";
 import { Header, Kpi, LineChart, Loading } from "../components/ui";
 
-export function Home({ go }: { go: (p: Page) => void }) {
+export function Home({ go, name }: { go: (p: Page) => void; name?: string }) {
   const s = useData<Summary>("/v1/summary");
   const nav = useData<NavRow[]>("/v1/nav");
   const calls = useData<Call[]>("/v1/calls?status=new");
   const notes = useData<Note[]>("/v1/notifications");
   const hour = new Date().getHours();
-  const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const greet = (hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening") + (name ? `, ${name.split(" ")[0]}` : "");
   if (!s.data) return <><Header title={greet} /><Loading /></>;
   const d = s.data;
   const last = (nav.data ?? []).slice(-90);
@@ -41,7 +41,7 @@ export function Home({ go }: { go: (p: Page) => void }) {
           </section>
         </div>
         <section className="card">
-          <div className="row" style={{ padding: "14px 18px", borderBottom: "1px solid var(--line)" }}><h2 style={{ margin: 0, flex: 1 }}>Recent</h2></div>
+          <div className="row" style={{ padding: "20px 24px 8px" }}><h2 style={{ margin: 0, flex: 1 }}>Recent activity</h2></div>
           {(notes.data ?? []).slice(0, 6).map((n) => (
             <div key={n.id} className="setrow"><span><b style={{ fontWeight: 600 }}>{n.title}</b> <span className="mut">· {n.body}</span></span><span className="mut" style={{ fontSize: 12 }}>{new Date(n.ts).toLocaleString()}</span></div>
           ))}

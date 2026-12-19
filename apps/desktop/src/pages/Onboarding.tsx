@@ -1,18 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, cleanErr, Limits, User } from "../api";
-import hero from "../assets/nova-hero.webp";
 import { Logo } from "../components/ui";
 
 type Step = "welcome" | "signin" | "broker" | "brain" | "limits" | "ready";
 const STEPS: [Step, string][] = [["welcome", "Welcome"], ["signin", "Account"], ["broker", "Broker"], ["brain", "Brain & voice"], ["limits", "Limits"], ["ready", "Ready"]];
-const SIDE: Record<Step, [string, string]> = {
-  welcome: ["An investing desk that listens.", "Ask out loud, see it on the chart, approve with one tap."],
-  signin: ["Sign in once.", "Your settings follow you. Your portfolio never leaves your Mac."],
-  broker: ["One book, every broker.", "Start on paper. Add IBKR or Alpaca when you're ready."],
-  brain: ["Your AI, your bill.", "Claude Code, Codex, an API key, or a model on this Mac."],
-  limits: ["Guardrails first.", "Nova drafts. Code checks. You decide."],
-  ready: ["The evening briefing starts now.", "Every call is logged with its result."],
-};
 
 const Apple = () => <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.8-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.5 1.3-.1 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.6-1-2.6-4.2zM13.9 4.9c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z" /></svg>;
 const Google = () => <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>;
@@ -52,97 +43,110 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
   const brains: [string, string, string][] = [["claude-code", "Claude Code", "Uses your Claude login on this Mac. No key needed."], ["codex", "Codex", "Uses your ChatGPT sign-in through Codex."], ["api", "API key", "Anthropic, OpenAI, Gemini or OpenRouter."], ["local", "On this Mac", "Ollama or LM Studio. Fully private."]];
   const limits: [keyof Limits, string, string, number][] = [["position_pct", "Largest position", "Share of the whole book", 20], ["risk_pct", "Risk per trade", "Loss at the stop", 5], ["open_risk_pct", "Open risk", "All stops together", 20], ["daily_loss_pct", "Daily loss halt", "Nova stops drafting for the day", 10], ["dd_halt_pct", "Drawdown halt", "Everything pauses for review", 50]];
 
+  const back = () => setStep(STEPS[Math.max(idx - 1, me ? 2 : 0)][0]);
+  const Nav = ({ label = "Continue" }: { label?: string }) => (
+    <div className="ob-nav">
+      <button className="btn" onClick={back}>Back</button>
+      <button className="btn primary" style={{ height: 42, padding: "0 26px" }} onClick={next}>{label}</button>
+    </div>
+  );
+  const ico = (d: string) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+
   return (
-    <div className="shell" style={{ background: dark ? "#141416" : "#FAF9F6" }}>
-      <aside className="drag" style={{ width: 520, flexShrink: 0, position: "relative", overflow: "hidden", color: "#F4F2EE", display: "flex", flexDirection: "column", padding: "52px 44px 44px", background: "#0B0E22" }}>
-        <img src={hero} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "56% 50%", transform: "scale(1.12)" }} />
-        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(5,7,18,.55) 0%, rgba(5,7,18,0) 22%, rgba(5,7,18,0) 50%, rgba(5,7,18,.8) 76%, rgba(5,7,18,.95) 100%)" }} />
-        <div className="row" style={{ position: "relative", gap: 10 }}><Logo size={28} /><b style={{ fontSize: 15 }}>Nova</b></div>
-        <div style={{ flex: 1 }} />
-        <div style={{ position: "relative", display: "flex", flexDirection: "column", gap: 12 }}>
-          <span className="serif" style={{ fontSize: 42, lineHeight: 1.08 }}>{SIDE[step][0]}</span>
-          <span style={{ fontSize: 14.5, color: "rgba(244,242,238,.7)" }}>{SIDE[step][1]}</span>
+    <div className="ob">
+      <header className="ob-top drag">
+        <span className="row" style={{ gap: 10 }}><Logo size={26} /><b style={{ fontSize: 17, letterSpacing: -.2 }}>Nova</b></span>
+        <div className="ob-steps" aria-label={`Step ${idx + 1} of ${STEPS.length}: ${STEPS[idx][1]}`}>
+          {STEPS.map(([k], i) => <span key={k} className={i < idx ? "done" : i === idx ? "now" : ""} />)}
         </div>
-      </aside>
-      <main className="main" style={{ padding: "30px 64px 36px" }}>
-        <div className="row drag" style={{ gap: 6 }}>
-          {STEPS.map(([k, l], i) => (
-            <div key={k} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ height: 3, borderRadius: 2, background: i <= idx ? "var(--ink)" : "var(--line)" }} />
-              <span style={{ fontSize: 11.5, color: i === idx ? "var(--ink)" : "var(--mut)", fontWeight: i === idx ? 600 : 500 }}>{l}</span>
-            </div>
-          ))}
-        </div>
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", width: "100%", maxWidth: step === "signin" ? 400 : 640, margin: "0 auto" }}>
+        <span className="mut" style={{ fontSize: 12.5, minWidth: 120, textAlign: "right" }}>{STEPS[idx][1]} · {idx + 1} of {STEPS.length}</span>
+      </header>
+      <div className="ob-mid">
+        <div className={"ob-card" + (step === "signin" ? " narrow" : "")}>
           {step === "welcome" && <>
-            <span style={{ fontSize: 12, letterSpacing: 2, textTransform: "uppercase", color: "var(--gold)", fontWeight: 600 }}>Welcome</span>
-            <h1 className="serif" style={{ fontSize: 60, lineHeight: 1.02, margin: "14px 0" }}>Your whole book.<br /><i className="mut">Your rules.</i> One calm place.</h1>
-            <p className="mut" style={{ fontSize: 16, lineHeight: 1.65, margin: "0 0 28px", maxWidth: 540 }}>Nova joins your brokers into one true portfolio, reads the market each evening, and drafts trades from the rules you choose. You approve every order.</p>
-            <div className="row"><button className="btn dark" style={{ height: 48, padding: "0 24px", borderRadius: 12, fontSize: 15 }} onClick={next}>Set up Nova · about 3 minutes</button><span className="mut" style={{ fontSize: 13 }}>Paper trading until you switch it on.</span></div>
+            <span className="ob-eyebrow">Welcome to Nova</span>
+            <h1 style={{ fontSize: 40 }}>Your whole book. Your rules.<br /><span className="mut">One calm place.</span></h1>
+            <p className="lead">Nova joins your brokers into one true portfolio, reads the market each evening, and drafts trades from the rules you choose. You approve every order.</p>
+            <div className="feat">
+              <div>{ico("M4 20V10M10 20V4M16 20v-7M21 20H3")}<b>One portfolio</b><span>Every account, one honest return.</span></div>
+              <div>{ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z")}<b>Ask out loud</b><span>Your own AI, reading your own data.</span></div>
+              <div>{ico("M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z")}<b>You decide</b><span>Limits in code. Nothing trades without a click.</span></div>
+            </div>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <span className="mut" style={{ fontSize: 13 }}>About 3 minutes · paper trading first</span>
+              <button className="btn primary" style={{ height: 44, padding: "0 26px" }} onClick={next}>Get started</button>
+            </div>
           </>}
           {step === "signin" && <>
-            <h1 className="serif" style={{ fontSize: 46, margin: "0 0 10px", textAlign: "center" }}>Sign in to Nova</h1>
-            <p className="mut" style={{ margin: "0 0 32px", textAlign: "center", fontSize: 15 }}>Keeps your settings in step across your Macs.</p>
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "grid", placeItems: "center", marginBottom: 18 }}><Logo size={44} /></div>
+            <h1 style={{ textAlign: "center", fontSize: 28 }}>Sign in to Nova</h1>
+            <p className="lead" style={{ textAlign: "center", marginBottom: 24 }}>Keeps your settings in step across your Macs.</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <button style={big(dark ? "#fff" : "#000", dark ? "#000" : "#fff")} disabled={!!busy || !cfg.apple} onClick={() => signIn("apple")}><Apple />{busy === "apple" ? "Waiting for Apple…" : "Continue with Apple"}</button>
-              <button style={big("var(--card)", "var(--ink)", "var(--line)")} disabled={!!busy || !cfg.google} onClick={() => signIn("google")}><Google />{busy === "google" ? "Waiting for Google…" : "Continue with Google"}</button>
-              <div className="row" style={{ gap: 14, margin: "8px 0", fontSize: 12.5, color: "var(--mut)" }}><span style={{ flex: 1, height: 1, background: "var(--line)" }} />or use email<span style={{ flex: 1, height: 1, background: "var(--line)" }} /></div>
+              <button style={big("var(--panel)", "var(--ink)", "var(--line2)")} disabled={!!busy || !cfg.google} onClick={() => signIn("google")}><Google />{busy === "google" ? "Waiting for Google…" : "Continue with Google"}</button>
+              <div className="row" style={{ gap: 14, margin: "10px 0 4px", fontSize: 12.5, color: "var(--mut)" }}><span style={{ flex: 1, height: 1, background: "var(--line)" }} />or use email<span style={{ flex: 1, height: 1, background: "var(--line)" }} /></div>
               <EmailForm busy={busy} setBusy={setBusy} onUser={(u) => { setMe(u); next(); }} />
               {busy && busy !== "local" && busy !== "email" && <span className="mut" style={{ fontSize: 12.5, textAlign: "center" }}>Finish signing in in your browser, then come back here.</span>}
-              <button className="btn" style={{ height: 44, border: 0, background: "transparent", color: "var(--mut)" }} disabled={!!busy} onClick={() => signIn("local")}>Continue without an account</button>
+              <button className="btn" style={{ height: 40, border: 0, background: "transparent", color: "var(--mut)" }} disabled={!!busy} onClick={() => signIn("local")}>Continue without an account</button>
               {err && <div className="err" role="alert">{err}</div>}
-            </div>
-            <div className="row" style={{ marginTop: 28, padding: "14px 16px", borderRadius: 12, background: "var(--gold-soft)", alignItems: "flex-start" }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" aria-hidden="true" style={{ marginTop: 2, flexShrink: 0 }}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-              <span style={{ fontSize: 13 }}>Your portfolio, keys and orders never leave this Mac. Your account holds only your name and email.</span>
             </div>
           </>}
           {step === "broker" && <>
-            <h1 className="serif" style={{ fontSize: 46, margin: "0 0 8px" }}>Connect a broker</h1>
-            <p className="mut" style={{ margin: "0 0 24px" }}>Nova starts with a built-in paper account so nothing real is at risk. Add real brokers in Settings → Brokers.</p>
-            {[["P", "Nova Paper", "Built in · $50k sample book", "Connected"], ["IB", "Interactive Brokers", "Client Portal gateway on this Mac", "Add later"], ["AL", "Alpaca", "API key · free paper account", "Add later"]].map(([m, n, s, st], i) => (
-              <div key={n} className="card row" style={{ padding: "14px 16px", marginBottom: 10, borderColor: i === 0 ? "var(--ink)" : undefined }}>
-                <span style={{ width: 38, height: 38, borderRadius: 10, background: "var(--chip)", display: "grid", placeItems: "center", fontWeight: 700, fontSize: 12 }}>{m}</span>
-                <div style={{ flex: 1 }}><b>{n}</b><div className="mut" style={{ fontSize: 12.5 }}>{s}</div></div><span className={i === 0 ? "up" : "mut"} style={{ fontSize: 12.5 }}>{st}</span>
+            <h1>Connect a broker</h1>
+            <p className="lead">Nova starts with a built-in paper account, so nothing real is at risk. Add real brokers later in Settings.</p>
+            {[["P", "Nova Paper", "Built in · $50k sample book", "Connected"], ["IB", "Interactive Brokers", "Client Portal gateway on this Mac", "Later"], ["AL", "Alpaca", "API key · free paper account", "Later"]].map(([m, n, s, st], i) => (
+              <div key={n} className={"opt" + (i === 0 ? " on" : "")}>
+                <span className="ic">{m}</span><div className="tx"><b>{n}</b><span>{s}</span></div>
+                <span className={"pill " + (i === 0 ? "up" : "")}>{st}</span>
               </div>))}
-            <div style={{ marginTop: 18 }}><button className="btn dark" style={{ height: 46, padding: "0 22px", borderRadius: 12 }} onClick={next}>Continue</button></div>
+            <Nav />
           </>}
           {step === "brain" && <>
-            <h1 className="serif" style={{ fontSize: 46, margin: "0 0 8px" }}>Pick Nova's brain</h1>
-            <p className="mut" style={{ margin: "0 0 24px" }}>Nova uses your own AI. You can change it any time in Settings.</p>
-            <div className="grid k2" style={{ gap: 12 }}>
-              {brains.map(([k, n, s]) => (
-                <button key={k} className="card" onClick={() => setBrain(k)} style={{ textAlign: "left", padding: 16, borderWidth: brain === k ? 1.5 : 1, borderColor: brain === k ? "var(--ink)" : undefined }}>
-                  <b>{n}</b><div className="mut" style={{ fontSize: 12.5, margin: "4px 0" }}>{s}</div>
-                  {k in found && <span className={found[k] ? "up" : "mut"} style={{ fontSize: 12 }}>{found[k] ? "Found on this Mac" : "Not installed"}</span>}
-                </button>))}
-            </div>
-            <div style={{ marginTop: 20 }}><button className="btn dark" style={{ height: 46, padding: "0 22px", borderRadius: 12 }} onClick={next}>Continue</button></div>
+            <h1>Pick Nova’s brain</h1>
+            <p className="lead">Nova uses your own AI. You can change it any time in Settings → AI & voice.</p>
+            {brains.map(([k, n, s]) => (
+              <button key={k} className={"opt" + (brain === k ? " on" : "")} onClick={() => setBrain(k)}>
+                <span className="ic">{n.slice(0, 2)}</span><div className="tx"><b>{n}</b><span>{s}</span></div>
+                {k in found && <span className={"pill " + (found[k] ? "up" : "")}>{found[k] ? "Found" : "Not installed"}</span>}
+              </button>))}
+            <Nav />
           </>}
           {step === "limits" && <>
-            <h1 className="serif" style={{ fontSize: 46, margin: "0 0 8px" }}>Set your limits</h1>
-            <p className="mut" style={{ margin: "0 0 20px" }}>Checked in code before every order. No prompt or AI can change them.</p>
-            <div className="card">{limits.map(([k, a, s, max]) => (
-              <div key={k} className="setrow" style={{ minHeight: 60 }}>
-                <span><b style={{ fontWeight: 600 }}>{a}</b><div className="mut" style={{ fontSize: 12 }}>{s}</div></span>
-                <input type="range" min={k === "risk_pct" ? 0.25 : 1} max={max} step={k === "risk_pct" ? 0.25 : 1} value={lim[k]} onChange={(e) => setLim({ ...lim, [k]: Number(e.target.value) })} aria-label={a} style={{ width: 200, accentColor: "var(--ink)" }} />
-                <b style={{ width: 48, textAlign: "right" }}>{lim[k]}%</b>
+            <h1>Set your limits</h1>
+            <p className="lead">Checked in code before every order. No prompt or AI can change them.</p>
+            <div style={{ background: "var(--card2)", borderRadius: 16, padding: "4px 0" }}>{limits.map(([k, a, s, max]) => (
+              <div key={k} className="setrow" style={{ minHeight: 62 }}>
+                <span><b style={{ fontWeight: 600 }}>{a}</b><div className="mut" style={{ fontSize: 12.5 }}>{s}</div></span>
+                <input type="range" min={k === "risk_pct" ? 0.25 : 1} max={max} step={k === "risk_pct" ? 0.25 : 1} value={lim[k]} onChange={(e) => setLim({ ...lim, [k]: Number(e.target.value) })} aria-label={a} style={{ width: 180, accentColor: "var(--ink)" }} />
+                <b style={{ width: 48, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{lim[k]}%</b>
               </div>))}</div>
-            <div style={{ marginTop: 20 }}><button className="btn dark" style={{ height: 46, padding: "0 22px", borderRadius: 12 }} onClick={next}>Continue</button></div>
+            <Nav />
           </>}
           {step === "ready" && <>
-            <span style={{ fontSize: 12, letterSpacing: 2, textTransform: "uppercase", color: "var(--gold)", fontWeight: 600 }}>All set</span>
-            <h1 className="serif" style={{ fontSize: 56, margin: "14px 0" }}>Good evening{me?.name ? `, ${me.name.split(" ")[0]}` : ""}.<br />Your book is ready.</h1>
-            <p className="mut" style={{ margin: "0 0 28px" }}>You're on paper trading with sample data. Connect a real broker whenever you like.</p>
-            <div><button className="btn dark" style={{ height: 48, padding: "0 24px", borderRadius: 12, fontSize: 15 }} onClick={finish}>Open Nova</button></div>
+            <div style={{ width: 52, height: 52, borderRadius: 16, background: "var(--up-soft)", color: "var(--up)", display: "grid", placeItems: "center", marginBottom: 20 }}>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M5 12l5 5 9-10" /></svg>
+            </div>
+            <h1 style={{ fontSize: 38 }}>You’re all set{me?.name ? `, ${me.name.split(" ")[0]}` : ""}.</h1>
+            <p className="lead">You’re on paper trading with a sample book. Connect a real broker whenever you like.</p>
+            <div style={{ background: "var(--card2)", borderRadius: 16, padding: "4px 0", marginBottom: 28 }}>
+              <div className="setrow"><span className="mut">Account</span><b>{me?.provider === "local" ? "On this Mac" : me?.email ?? me?.name}</b></div>
+              <div className="setrow"><span className="mut">Broker</span><b>Nova Paper</b></div>
+              <div className="setrow"><span className="mut">Brain</span><b>{brains.find(([k]) => k === brain)?.[1]}</b></div>
+              <div className="setrow"><span className="mut">Largest position · risk per trade</span><b>{lim.position_pct}% · {lim.risk_pct}%</b></div>
+            </div>
+            <div className="row" style={{ justifyContent: "space-between" }}><button className="btn" onClick={back}>Back</button><button className="btn primary" style={{ height: 44, padding: "0 28px" }} onClick={finish}>Open Nova</button></div>
           </>}
         </div>
-      </main>
+      </div>
+      <footer className="ob-foot">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+        Your portfolio, keys and orders never leave this Mac.
+      </footer>
     </div>
   );
 }
 
-const field: React.CSSProperties = { height: 46, padding: "0 14px", borderRadius: 12, border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink)", fontSize: 15, width: "100%", boxSizing: "border-box" };
+const field: React.CSSProperties = { height: 46, padding: "0 14px", borderRadius: 12, border: "1px solid var(--line2)", background: "var(--panel)", color: "var(--ink)", fontSize: 15, width: "100%", boxSizing: "border-box" };
 
 function EmailForm({ busy, setBusy, onUser }: { busy: string | null; setBusy: (b: string | null) => void; onUser: (u: User) => void }) {
   const [mode, setMode] = useState<"in" | "up">("in");

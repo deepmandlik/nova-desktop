@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.6 — 2026-12-19
+- New look: bright, calm light theme and warm charcoal dark theme
+- Top bar with sidebar toggle (⌘\\), theme switch, notifications and account
+- Collapsible sidebar with a Set up Nova checklist
+- Settings is now a window with General, AI & voice, Brokers & limits, Research, Prompt, Account, Notifications, Data & privacy
+- Onboarding redesigned as one centred card; the side image is gone
+
 ## 0.0.5 — 2026-12-16
 - Google sign-in live (Supabase web client)
 - CI and release actions updated to their latest versions
