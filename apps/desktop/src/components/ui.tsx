@@ -63,3 +63,15 @@ export function Spark({ values, color }: { values: number[]; color: string }) {
   const min = Math.min(...values), max = Math.max(...values), s = max - min || 1;
   return <svg width="80" height="24" viewBox="0 0 80 24"><polyline fill="none" stroke={color} strokeWidth="1.5" points={values.map((v, i) => `${(i / (values.length - 1)) * 80},${22 - ((v - min) / s) * 20}`).join(" ")} /></svg>;
 }
+
+/** Brand-coloured symbol tile. Real logos need a logo feed; until then a tile in the company's colour with its mark. */
+const LGM: Record<string, [string, string]> = {
+  VOO: ["#96151D", "V"], QQQ: ["#1C3F94", "Q"], TQQQ: ["#00599C", "TQ"], MSFT: ["#00A4EF", "M"], AAPL: ["#1D1D1F", "A"], NVDA: ["#76B900", "N"],
+  AVGO: ["#CC092F", "B"], COST: ["#E31837", "C"], GOOGL: ["#4285F4", "G"], GOOG: ["#4285F4", "G"], AMZN: ["#FF9900", "a"], AMD: ["#111111", "AMD"],
+  META: ["#0866FF", "M"], TSLA: ["#CC0000", "T"], ADBE: ["#FA0F00", "A"], "2914": ["#00A0E9", "JT"], "8306": ["#E60012", "MU"], SPY: ["#8C1515", "S"],
+  PLTR: ["#101010", "P"], JPM: ["#5A3E2B", "J"],
+};
+export function Tile({ symbol, size = 32 }: { symbol: string; size?: number }) {
+  const [bg, t] = LGM[symbol] ?? ["#5F6368", symbol.slice(0, 2)];
+  return <span aria-hidden="true" style={{ width: size, height: size, flexShrink: 0, borderRadius: Math.round(size * 0.3), background: bg, color: "#fff", display: "grid", placeItems: "center", fontSize: Math.round(size * (t.length > 2 ? 0.3 : 0.38)), fontWeight: 800, letterSpacing: -0.3 }}>{t}</span>;
+}

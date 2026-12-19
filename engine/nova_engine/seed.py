@@ -35,18 +35,27 @@ def seed(db: DB) -> None:
         db.x("INSERT INTO transactions (account_id, ts, type, symbol, amount, source, source_id) VALUES (?,?,?,?,?,?,?)",
              ("paper-1", f"2026-1{i % 2}-15T00:00:00+00:00", "dividend", s, amt, "seed", f"div-{i}"))
     rnd = random.Random(7)
-    d, v, b, rows, bench = date(2024, 7, 1), 40000.0, 100.0, [], []
+    # Sample history that ends exactly at today's book (positions + cash), so the Value chart and the KPIs agree.
+    target = sum(q * last for _, q, _, last, _ in POSITIONS) + 6200
+    d, b, steps, bench = date(2024, 7, 1), 100.0, [], []
     while d <= date.today():
         if d.weekday() < 5:
-            v *= 1 + 0.0003 + rnd.gauss(0, 0.0095) + 0.002 * math.sin(len(rows) / 40)
+            r = 0.0003 + rnd.gauss(0, 0.0095) + 0.002 * math.sin(len(steps) / 40)
             b *= 1 + 0.00045 + rnd.gauss(0, 0.009)
-            flow = 2000.0 if d.day == 1 and rows else 0.0
-            v += flow
-            rows.append((d.isoformat(), round(v, 2), flow))
+            steps.append((d.isoformat(), r, 500.0 if d.day <= 3 and steps and steps[-1][0][:7] != d.isoformat()[:7] else 0.0))
             bench.append(b)
         d += timedelta(days=1)
-    # keep the latest day calm so the demo never starts inside a daily-loss halt
-    rows[-1] = (rows[-1][0], round(rows[-2][1] * 1.004, 2), 0.0)
+    steps[-1] = (steps[-1][0], 0.004, 0.0)  # calm last day: the demo never starts inside a daily-loss halt
+    growth = math.prod(1 + r for _, r, _ in steps)
+    tail, flows_fv = 1.0, 0.0
+    for _, r, flow in reversed(steps):
+        tail *= 1 + r
+        flows_fv += flow * tail
+    v = (target - flows_fv) / growth
+    rows = []
+    for dt, r, flow in steps:
+        v = v * (1 + r) + flow
+        rows.append((dt, round(v, 2), flow))
     for r, bm in zip(unitize(rows), bench, strict=True):
         db.x("INSERT INTO nav_daily VALUES (?,?,?,?,?,?)",
              (r["date"], r["value"], r["units"], r["nav_per_unit"], r["net_flow"], bm))

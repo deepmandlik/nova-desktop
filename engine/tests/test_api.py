@@ -63,6 +63,7 @@ def test_nav_flow_immune():
 
 def test_claude_mcp_token_scoped(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
+
     from nova_engine import claude_code
     from nova_engine.api import create_app
 
