@@ -67,4 +67,4 @@ export const errCode = (e: unknown) => { const m = cleanErr(e).match(/^([a-z_A-Z
 
 export type ClaudeStatus = { installed: boolean; signed_in: boolean; version: string | null; method: string | null; plan: string | null; email: string | null;
   state: "ready" | "not_signed_in" | "not_installed" | "error" | "timeout"; error: string | null; consent: { scopes: string[]; at: string } | null };
-export type McpRow = { name: string; source: "claude.ai" | "plugin" | "local"; transport: "http" | "stdio"; state: string; status: string; is_nova: boolean };
+export type McpRow = { name: string; source: "claude.ai" | "plugin" | "local"; transport: "http" | "stdio"; state: string; status: string; is_nova: boolean; usable?: boolean };

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Account, api, cleanErr, Limits, Note, User, useData } from "../api";
+import { Account, api, cleanErr, errCode, Limits, McpRow, Note, User, useData } from "../api";
 import { ClaudeConnect } from "../components/ClaudeConnect";
 import { Toggle } from "../components/ui";
 
 const NAV: [string, string, string][] = [
   ["general", "General", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4"],
   ["brain", "AI & voice", "M12 3a4 4 0 0 1 4 4v1a3 3 0 0 1 2 5 3 3 0 0 1-3 5h-1v2h-4v-2H9a3 3 0 0 1-3-5 3 3 0 0 1 2-5V7a4 4 0 0 1 4-4z"],
+  ["tools", "Tools (MCP)", "M14 7l3-3 3 3-3 3zM4 20l9-9M7 4l2 5-5-2z"],
   ["brokers", "Brokers & limits", "M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18M12 3l9 5H3z"],
   ["research", "Research sources", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5"],
   ["skills", "Prompt & skills", "M4 4h16v12H8l-4 4z"],
@@ -48,6 +49,7 @@ export function Settings({ tab, setTab, onClose, user, theme, setTheme, onSignOu
           {tab === "brain" && <Brain />}
           {tab === "research" && <Research />}
           {tab === "brokers" && <Brokers />}
+          {tab === "tools" && <Tools />}
           {tab === "skills" && <Skills />}
           {tab === "notifications" && <Notifications />}
           {tab === "account" && <AccountTab user={user} onSignOut={onSignOut} ver={ver} />}
@@ -89,10 +91,25 @@ function Privacy() {
 }
 
 function Brain() {
+  const [model, setModel] = useState(() => localStorage.getItem("talk.model") ?? "default");
+  const [speak, setSpeak] = useState(() => localStorage.getItem("voice.speak") === "1");
+  const pick = (m: string) => { setModel(m); localStorage.setItem("talk.model", m); };
   return (
     <>
       <Group title="Claude Code">
         <div style={{ padding: 4 }}><ClaudeConnect /></div>
+      </Group>
+      <Group title="Brain">
+        <Row t="Model" d="Used for briefings, plans and chat. You can also switch it in Talk.">
+          <select value={model} onChange={(e) => pick(e.target.value)} aria-label="Model">
+            {[["default", "Claude Code default"], ["opus", "Opus · deepest"], ["sonnet", "Sonnet · balanced"], ["haiku", "Haiku · fastest"]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select></Row>
+        <Row t="If Claude Code is unavailable" d="Fall back to an Anthropic API key in the Keychain"><span className="mut">Coming later</span></Row>
+        <Row t="Orders always need your click" d="Nova can only propose. Set in code, not in prompts"><Toggle on label="Orders always need your click" /></Row>
+      </Group>
+      <Group title="Voice">
+        <Row t="Push to talk" d="Hold to speak to Nova from anywhere in the app"><kbd style={{ border: "1px solid var(--line)", borderRadius: 6, padding: "2px 10px", fontSize: 12.5 }}>Space</kbd></Row>
+        <Row t="Speak answers aloud" d="Short replies only; long answers stay on screen"><Toggle on={speak} onChange={(v) => { setSpeak(v); localStorage.setItem("voice.speak", v ? "1" : "0"); }} label="Speak answers aloud" /></Row>
       </Group>
       <Group title="Other brains">
         {[["Codex", "Sign in with ChatGPT through Codex"], ["Local model", "Ollama or LM Studio on this Mac"], ["API key", "Anthropic, OpenAI, Gemini or OpenRouter"]].map(([a, b]) => (
@@ -111,7 +128,43 @@ function Research() {
   );
 }
 
+function Tools() {
+  const [rows, setRows] = useState<McpRow[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [use, setUse] = useState<string[]>([]);
+  async function load() {
+    setRows(null); setErr(null);
+    try { setRows(await api.get<McpRow[]>("/v1/claude/mcp")); } catch (e) { setErr(errCode(e).message); }
+  }
+  useEffect(() => { api.get<{ value: string[] | null }>("/v1/settings/mcp_use").then((r) => setUse(r.value ?? [])).catch(() => {}); }, []);
+  async function flip(name: string) {
+    const next = use.includes(name) ? use.filter((x) => x !== name) : [...use, name];
+    setUse(next); await api.put("/v1/settings/mcp_use", { value: next });
+  }
+  const others = (rows ?? []).filter((m) => !m.is_nova).sort((a, b) => Number(!!b.usable) - Number(!!a.usable));
+  return (
+    <>
+      <Group title="Tools Nova's chats may use">
+        <div className="srow"><span><b style={{ fontWeight: 600 }}>Nova</b><div className="mut" style={{ fontSize: 12.5 }}>Your portfolio, plans and limits. Always on, read and propose only.</div></span><span className="pill up">On</span></div>
+        {rows === null && !err && <div className="srow"><span className="mut">{use.length ? `${use.length} more on: ${use.join(", ")}.` : "Only Nova is on."} Nova doesn't load your other servers, so chats stay fast.</span>
+          <button className="btn" onClick={load}>Show my MCP servers</button></div>}
+        {err && <div className="srow"><span className="err">Couldn't list them: {err}</span><button className="btn" onClick={load}>Try again</button></div>}
+        {rows && others.length === 0 && <div className="srow"><span className="mut">No other MCP servers in Claude Code.</span></div>}
+        {rows && others.map((m) => (
+          <div key={m.source + m.name} className="srow">
+            <span><b style={{ fontWeight: 600 }}>{m.name}</b><div className="mut" style={{ fontSize: 12.5 }}>{m.usable ? `${m.transport} · ${m.status}` : m.source === "local" ? "Added for one folder only. Add it with --scope user to use it here." : `From ${m.source}. Managed by Claude, not available to Nova's chats.`}</div></span>
+            {m.usable ? <Toggle on={use.includes(m.name)} onChange={() => flip(m.name)} label={`Use ${m.name}`} /> : <span className="pill">Not available</span>}
+          </div>))}
+      </Group>
+      <p className="mut" style={{ fontSize: 12.5 }}>Order tools from other servers still can't place trades through Nova: you always press Place.</p>
+    </>
+  );
+}
+
 function Brokers() {
+  const [main, setMain] = useState<string | null>(null);
+  useEffect(() => { api.get<{ value: string | null }>("/v1/settings/main_broker").then((r) => setMain(r.value)).catch(() => {}); }, []);
+  const pickMain = (id: string) => { setMain(id); api.put("/v1/settings/main_broker", { value: id }).catch(() => {}); };
   const accts = useData<Account[]>("/v1/accounts");
   const lim = useData<Limits>("/v1/limits");
   const [l, setL] = useState<Limits | null>(null);
@@ -126,6 +179,12 @@ function Brokers() {
   const rows: [keyof Limits, string][] = [["position_pct", "Largest position"], ["risk_pct", "Risk per trade"], ["open_risk_pct", "Open risk"], ["daily_loss_pct", "Daily loss halt"], ["dd_halt_pct", "Drawdown halt"]];
   return (
     <>
+      <Group title="Main broker">
+        <div className="srow"><span>Trade plans go to<div className="mut" style={{ fontSize: 12.5 }}>Nova drafts every plan for this account. You can switch per plan.</div></span>
+          <select value={main ?? (accts.data ?? []).find((a) => a.tradable)?.id ?? ""} onChange={(e) => pickMain(e.target.value)} aria-label="Main broker">
+            {(accts.data ?? []).filter((a) => a.tradable).map((a) => <option key={a.id} value={a.id}>{a.label} · {a.broker}</option>)}
+          </select></div>
+      </Group>
       <Group title="Accounts">
         {(accts.data ?? []).map((a) => (
           <div key={a.id} className="srow" style={{ minHeight: 56 }}><span><b style={{ fontWeight: 600 }}>{a.label}</b><div className="mut" style={{ fontSize: 12.5 }}>{a.broker} · {a.base_ccy}</div></span>

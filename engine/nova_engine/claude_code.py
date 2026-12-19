@@ -8,9 +8,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 
 MCP_NAME = "nova"
 
@@ -21,20 +23,44 @@ class ClaudeError(RuntimeError):
         self.code = code
 
 
+# An app opened from Finder gets a bare PATH (/usr/bin:/bin...), so the CLI the user installed is not on it.
+EXTRA_DIRS = ["~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin", "~/.volta/bin"]
+
+
+def search_path() -> str:
+    dirs = [os.path.expanduser(d) for d in EXTRA_DIRS]
+    nvm = os.path.expanduser("~/.nvm/versions/node")
+    if os.path.isdir(nvm):
+        dirs += [os.path.join(nvm, v, "bin") for v in sorted(os.listdir(nvm), reverse=True)]
+    return os.pathsep.join([os.environ.get("PATH", ""), *dirs])
+
+
+def env() -> dict:
+    e = dict(os.environ)
+    e["PATH"] = search_path()
+    # The CLI finds its saved login in the macOS keychain by user name; without USER it reports "Not logged in".
+    import pwd
+    name = pwd.getpwuid(os.getuid()).pw_name
+    e.setdefault("USER", name)
+    e.setdefault("LOGNAME", name)
+    e.setdefault("HOME", os.path.expanduser("~"))
+    return e
+
+
+def find(binary: str) -> str | None:
+    return shutil.which(binary, path=search_path())
+
+
 def _bin() -> str:
-    path = shutil.which("claude")
+    path = find("claude")
     if not path:
-        for p in ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"):
-            p = os.path.expanduser(p)
-            if os.path.exists(p):
-                return p
         raise ClaudeError("not_installed", "Claude Code is not installed on this Mac.")
     return path
 
 
 def _run(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run([_bin(), *args], capture_output=True, text=True, timeout=timeout, cwd=os.path.expanduser("~"))
+        return subprocess.run([_bin(), *args], capture_output=True, text=True, timeout=timeout, cwd=os.path.expanduser("~"), env=env())
     except subprocess.TimeoutExpired as e:
         raise ClaudeError("timeout", f"Claude Code did not answer within {timeout} seconds.") from e
     except OSError as e:
@@ -65,20 +91,39 @@ def status() -> dict:
 
 
 def login() -> dict:
-    """Starts Claude Code's own browser sign-in. The UI polls status() until signed_in."""
+    """Opens Terminal running `claude auth login` (the same as /login inside Claude Code).
+    The sign-in asks questions and opens the browser, so it needs a real terminal: run hidden it just hung.
+    The UI polls status() until signed_in."""
+    exe = _bin()
+    script = os.path.join(tempfile.gettempdir(), "nova-claude-login.command")
+    with open(script, "w") as fh:
+        fh.write(f"#!/bin/zsh\nclear\necho 'Nova: signing in to Claude Code. Follow the steps, then come back to Nova.'\n"
+                 f"{shlex.quote(exe)} auth login\necho\necho 'Done. You can close this window.'\n")
+    os.chmod(script, 0o700)
     try:
-        subprocess.Popen([_bin(), "auth", "login"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True, cwd=os.path.expanduser("~"))
-    except OSError as e:
-        raise ClaudeError("failed", f"Could not start Claude Code sign-in: {e}") from e
+        subprocess.run(["open", "-a", "Terminal", script], check=True, timeout=15, env=env())
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ClaudeError("failed", f"Could not open Terminal for the sign-in. Run `claude auth login` yourself. ({e})") from e
     return {"started": True}
+
+
+def user_servers() -> dict:
+    """MCP servers the user added with --scope user. Only these can be handed to Nova's chats one by one;
+    claude.ai connectors and plugins are managed by Claude itself."""
+    try:
+        with open(os.path.expanduser("~/.claude.json")) as fh:
+            m = json.load(fh).get("mcpServers") or {}
+        return {k: v for k, v in m.items() if k != MCP_NAME and isinstance(v, dict)}
+    except (OSError, ValueError):
+        return {}
 
 
 _STATES = [("connected", "connected"), ("needs authentication", "needs_auth"), ("pending approval", "pending"),
            ("failed", "failed"), ("not checked", "not_checked"), ("disabled", "disabled")]
 
 
-def parse_mcp_list(text: str) -> list[dict]:
+def parse_mcp_list(text: str, users: set | None = None) -> list[dict]:
+    users = users or set()
     rows = []
     for line in text.splitlines():
         line = line.strip()
@@ -90,7 +135,7 @@ def parse_mcp_list(text: str) -> list[dict]:
         state = next((v for k, v in _STATES if k in low), "unknown")
         remote = target.startswith("http")
         source = "claude.ai" if name.startswith("claude.ai ") else "plugin" if name.startswith("plugin:") else "local"
-        rows.append({"name": name.removeprefix("claude.ai "), "source": source, "transport": "http" if remote else "stdio",
+        rows.append({"name": name.removeprefix("claude.ai "), "source": source, "usable": source == "local" and name in users, "transport": "http" if remote else "stdio",
                      "state": state, "status": re.sub(r"^[^\w]+", "", st).strip(), "is_nova": name == MCP_NAME})
     return rows
 
@@ -99,7 +144,7 @@ def list_mcp() -> list[dict]:
     r = _run(["mcp", "list"], 90)
     if r.returncode != 0 and not r.stdout.strip():
         raise ClaudeError("failed", (r.stderr.strip() or "Claude Code could not list its MCP servers.")[-300:])
-    return parse_mcp_list(r.stdout)
+    return parse_mcp_list(r.stdout, set(user_servers()))
 
 
 def nova_command(discovery: str) -> list[str]:

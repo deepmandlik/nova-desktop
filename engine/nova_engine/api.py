@@ -56,6 +56,7 @@ class UserIn(BaseModel):
 
 class AskIn(BaseModel):
     prompt: str
+    model: str = "default"
 
 
 class ConsentIn(BaseModel):
@@ -200,6 +201,8 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
 
     @app.put("/v1/settings/{key}", dependencies=deps)
     def put_setting(key: str, body: dict):
+        if key in {"mcp_token", "claude_consent"}:
+            raise HTTPException(403, "not settable here")
         if key in {"live_mode"} and not body.get("confirmed"):
             raise HTTPException(403, "needs confirmation")
         db.set_setting(key, body.get("value"))
@@ -268,7 +271,11 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
         kind = (db.setting("brain") or {}).get("kind", "claude-code")
         url = os.environ.get("NOVA_ENGINE_URL", "http://127.0.0.1:8765")
         try:
-            return {"answer": brain.ask(a.prompt, kind, url, secret)}
+            if a.model not in brain.MODELS:
+                raise HTTPException(400, "unknown model")
+            return {"answer": brain.ask(a.prompt, kind, url, secret, model=a.model, use=db.setting("mcp_use") or [])}
+        except HTTPException:
+            raise
         except Exception as e:  # noqa: BLE001
             raise HTTPException(503, str(e)) from e
 
