@@ -66,7 +66,7 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
         <div className="drag" style={{ height: 52 }} />
         <div className="ob-buddy-mid">
           <div className="ob-bubble" aria-live="polite">{say[step][1]}</div>
-          <Buddy mood={say[step][0]} size={230} />
+          <Buddy mood={say[step][0]} size={320} />
         </div>
         <div className="ob-buddy-foot">Nova · your investing buddy</div>
       </aside>
