@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.7 — 2026-12-19
+- Connect Claude Code: Nova finds it, signs in through Claude's own browser login, and asks you what it may do
+- See your Claude Code MCP servers, and add Nova's own MCP server to Claude Code (read and propose plans only)
+- Error screens: engine stopped, data didn't load, a screen crashed, offline, Claude Code missing or signed out
+- Trade plans replace Orders: plan cards, chart with target and exit, plain words, approve then confirm
+- TradingView-style chart: Indicators menu, alerts, watchlist, screener, full view, Ask Nova
+- Portfolio: Value / Performance chart, sector ring chart, position map, company logo tiles
+- Research: a page for each company with revenue, earnings, financial health and Nova's take (sample data)
+- New peach Nova buddy and two-panel onboarding; new logo
+
 ## 0.0.6 — 2026-12-19
 - New look: bright, calm light theme and warm charcoal dark theme
 - Top bar with sidebar toggle (⌘\\), theme switch, notifications and account

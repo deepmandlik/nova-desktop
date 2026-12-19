@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import os
+import secrets
+import time
 from dataclasses import asdict
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel
 
-from . import __version__, brain
+from . import __version__, brain, claude_code
 from .db import DB
 from .risk import Limits
 from .seed import seed
@@ -55,6 +58,16 @@ class AskIn(BaseModel):
     prompt: str
 
 
+class ConsentIn(BaseModel):
+    scopes: list[str]
+
+
+# What Claude Code may do through Nova's MCP token: read, and propose a call. Nothing that places, cancels or changes limits.
+MCP_ROUTES = {("GET", "/v1/summary"), ("GET", "/v1/positions"), ("GET", "/v1/nav"), ("GET", "/v1/calls"),
+              ("GET", "/v1/limits"), ("GET", "/v1/accounts"), ("POST", "/v1/calls")}
+SCOPES = {"read_portfolio", "propose_plans"}
+
+
 def create_app(db_path: str | None = None, token: str | None = None, demo: bool = True) -> FastAPI:
     db = DB(db_path or os.environ.get("NOVA_DB", os.path.expanduser("~/Library/Application Support/Nova/nova.db")))
     if demo:
@@ -68,9 +81,32 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
 
         app.add_middleware(CORSMiddleware, allow_origins=[os.environ["NOVA_DEV_ORIGIN"]], allow_methods=["*"], allow_headers=["*"])
 
-    def auth(authorization: str = Header(default="")):
-        if secret and authorization != f"Bearer {secret}":
-            raise HTTPException(401, "bad token")
+    mcp_token = db.setting("mcp_token") or secrets.token_hex(24)
+    db.set_setting("mcp_token", mcp_token)
+    discovery = os.path.join(os.path.dirname(os.path.abspath(db.path)), "engine.json")
+
+    def write_discovery(url: str):
+        # Claude Code starts Nova's MCP server on its own; this file tells it where the running engine is.
+        fd = os.open(discovery, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            json.dump({"url": url, "token": mcp_token, "pid": os.getpid()}, fh)
+
+    app.state.write_discovery = write_discovery
+
+    def auth(request: Request, authorization: str = Header(default="")):
+        if not secret or authorization == f"Bearer {secret}":
+            return
+        if authorization == f"Bearer {mcp_token}":
+            consent = db.setting("claude_consent") or {}
+            if not consent.get("scopes"):
+                raise HTTPException(403, "Claude Code is not approved in Nova. Open Nova → Settings → AI to approve it.")
+            if (request.method, request.url.path) not in MCP_ROUTES:
+                raise HTTPException(403, "Claude Code may only read and propose plans in Nova.")
+            if request.method == "POST" and "propose_plans" not in consent["scopes"]:
+                raise HTTPException(403, "You did not allow Claude Code to propose plans.")
+            db.audit("claude-code", "mcp", {"route": request.url.path})
+            return
+        raise HTTPException(401, "bad token")
 
     def guard(fn):
         try:
@@ -174,8 +210,61 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
     def detect():
         return brain.detect()
 
+    def claude_guard(fn):
+        try:
+            return fn()
+        except claude_code.ClaudeError as e:
+            raise HTTPException(424 if e.code == "not_installed" else 504 if e.code == "timeout" else 502, {"code": e.code, "message": str(e)}) from e
+
+    @app.get("/v1/claude/status", dependencies=deps)
+    def claude_status():
+        st = claude_code.status()
+        st["consent"] = db.setting("claude_consent")
+        return st
+
+    @app.post("/v1/claude/login", dependencies=deps)
+    def claude_login():
+        return claude_guard(claude_code.login)
+
+    @app.get("/v1/claude/mcp", dependencies=deps)
+    def claude_mcp():
+        return claude_guard(claude_code.list_mcp)
+
+    @app.post("/v1/claude/mcp/install", dependencies=deps)
+    def claude_install():
+        if not (db.setting("claude_consent") or {}).get("scopes"):
+            raise HTTPException(403, {"code": "no_consent", "message": "Approve Claude Code first."})
+        r = claude_guard(lambda: claude_code.install_nova(discovery))
+        db.audit("user", "claude.mcp.install", {})
+        return r
+
+    @app.post("/v1/claude/mcp/remove", dependencies=deps)
+    def claude_remove():
+        db.audit("user", "claude.mcp.remove", {})
+        return claude_guard(claude_code.remove_nova)
+
+    @app.post("/v1/claude/consent", dependencies=deps)
+    def claude_consent(c: ConsentIn):
+        bad = set(c.scopes) - SCOPES
+        if bad or "read_portfolio" not in c.scopes:
+            raise HTTPException(400, {"code": "bad_scopes", "message": "Reading the portfolio is required."})
+        value = {"scopes": sorted(c.scopes), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        db.set_setting("claude_consent", value)
+        db.set_setting("brain", {"kind": "claude-code"})
+        db.audit("user", "claude.consent", value)
+        return value
+
+    @app.post("/v1/claude/revoke", dependencies=deps)
+    def claude_revoke():
+        db.set_setting("claude_consent", None)
+        db.set_setting("mcp_token", secrets.token_hex(24))  # old token dies with the next engine start
+        db.audit("user", "claude.revoke", {})
+        return {"ok": True}
+
     @app.post("/v1/brain/ask", dependencies=deps)
     def ask(a: AskIn):
+        if (db.setting("brain") or {}).get("kind", "claude-code") == "claude-code" and not (db.setting("claude_consent") or {}).get("scopes"):
+            raise HTTPException(403, {"code": "no_consent", "message": "Approve Claude Code in Settings → AI first."})
         kind = (db.setting("brain") or {}).get("kind", "claude-code")
         url = os.environ.get("NOVA_ENGINE_URL", "http://127.0.0.1:8765")
         try:

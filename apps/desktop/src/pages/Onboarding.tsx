@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, cleanErr, Limits, User } from "../api";
+import { Buddy, Mood } from "../components/Buddy";
+import { ClaudeConnect } from "../components/ClaudeConnect";
 import { Logo } from "../components/ui";
 
 type Step = "welcome" | "signin" | "broker" | "brain" | "limits" | "ready";
-const STEPS: [Step, string][] = [["welcome", "Welcome"], ["signin", "Account"], ["broker", "Broker"], ["brain", "Brain & voice"], ["limits", "Limits"], ["ready", "Ready"]];
+const STEPS: [Step, string][] = [["welcome", "Welcome"], ["signin", "Account"], ["broker", "Broker"], ["brain", "Claude Code"], ["limits", "Limits"], ["ready", "Ready"]];
 
 const Apple = () => <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.8-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.5 1.3-.1 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.6-1-2.6-4.2zM13.9 4.9c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z" /></svg>;
 const Google = () => <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>;
@@ -16,8 +18,7 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
   const [cfg, setCfg] = useState({ google: false, apple: false });
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [brain, setBrain] = useState("claude-code");
-  const [found, setFound] = useState<Record<string, boolean>>({});
+  const [aiReady, setAiReady] = useState(false);
   const [lim, setLim] = useState<Limits>({ position_pct: 5, risk_pct: 1, open_risk_pct: 6, daily_loss_pct: 2, dd_halt_pct: 25 });
   const dark = document.documentElement.dataset.theme === "dark";
   const idx = STEPS.findIndex(([k]) => k === step);
@@ -26,7 +27,7 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
   useEffect(() => window.nova.onAuthChanged((e) => {
     if (e.user) { setMe(e.user); setStep("broker"); } else if (e.error) setErr(e.error);
   }), []);
-  useEffect(() => { window.nova.authConfigured().then(setCfg); api.get<{ kind: string; installed: boolean }[]>("/v1/brain/detect").then((d) => setFound(Object.fromEntries(d.map((x) => [x.kind, x.installed])))).catch(() => {}); }, []);
+  useEffect(() => { window.nova.authConfigured().then(setCfg); }, []);
 
   async function signIn(p: "google" | "apple" | "local") {
     setBusy(p); setErr(null);
@@ -35,25 +36,41 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
     finally { setBusy(null); }
   }
   async function finish() {
-    await api.put("/v1/settings/brain", { value: { kind: brain } });
-    await api.put("/v1/limits", { ...lim, confirmed: true });
-    onDone(me!);
+    setErr(null);
+    try { await api.put("/v1/limits", { ...lim, confirmed: true }); onDone(me!); }
+    catch (e) { setErr(cleanErr(e)); }
   }
 
-  const brains: [string, string, string][] = [["claude-code", "Claude Code", "Uses your Claude login on this Mac. No key needed."], ["codex", "Codex", "Uses your ChatGPT sign-in through Codex."], ["api", "API key", "Anthropic, OpenAI, Gemini or OpenRouter."], ["local", "On this Mac", "Ollama or LM Studio. Fully private."]];
+  const say: Record<Step, [Mood, string]> = {
+    welcome: ["wave", "Hi, I'm Nova. I'll look after your portfolio with you."], signin: ["happy", "Sign in so your settings follow you between Macs."],
+    broker: ["happy", "We'll start on paper. Nothing real is at risk."], brain: [aiReady ? "happy" : "think", aiReady ? "Connected. I can think with Claude now." : "I think with your own Claude Code. Let's connect it."],
+    limits: ["serious", "These limits are checked in code. Not even I can change them."], ready: ["wave", "All set. Let's take a look at your book."],
+  };
   const limits: [keyof Limits, string, string, number][] = [["position_pct", "Largest position", "Share of the whole book", 20], ["risk_pct", "Risk per trade", "Loss at the stop", 5], ["open_risk_pct", "Open risk", "All stops together", 20], ["daily_loss_pct", "Daily loss halt", "Nova stops drafting for the day", 10], ["dd_halt_pct", "Drawdown halt", "Everything pauses for review", 50]];
 
   const back = () => setStep(STEPS[Math.max(idx - 1, me ? 2 : 0)][0]);
-  const Nav = ({ label = "Continue" }: { label?: string }) => (
+  const Nav = ({ label = "Continue", skip }: { label?: string; skip?: boolean }) => (
     <div className="ob-nav">
       <button className="btn" onClick={back}>Back</button>
-      <button className="btn primary" style={{ height: 42, padding: "0 26px" }} onClick={next}>{label}</button>
+      <span className="row" style={{ gap: 10 }}>
+        {skip && <button className="btn" style={{ border: 0, background: "transparent", color: "var(--mut)" }} onClick={next}>Skip for now</button>}
+        <button className="btn primary" style={{ height: 42, padding: "0 26px" }} onClick={next} disabled={skip && !aiReady}>{label}</button>
+      </span>
     </div>
   );
   const ico = (d: string) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 
   return (
     <div className="ob">
+      <aside className="ob-buddy">
+        <div className="drag" style={{ height: 52 }} />
+        <div className="ob-buddy-mid">
+          <div className="ob-bubble" aria-live="polite">{say[step][1]}</div>
+          <Buddy mood={say[step][0]} size={320} />
+        </div>
+        <div className="ob-buddy-foot">Nova · your investing buddy</div>
+      </aside>
+      <div className="ob-main">
       <header className="ob-top drag">
         <span className="row" style={{ gap: 10 }}><Logo size={26} /><b style={{ fontSize: 17, letterSpacing: -.2 }}>Nova</b></span>
         <div className="ob-steps" aria-label={`Step ${idx + 1} of ${STEPS.length}: ${STEPS[idx][1]}`}>
@@ -102,14 +119,10 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
             <Nav />
           </>}
           {step === "brain" && <>
-            <h1>Pick Nova’s brain</h1>
-            <p className="lead">Nova uses your own AI. You can change it any time in Settings → AI & voice.</p>
-            {brains.map(([k, n, s]) => (
-              <button key={k} className={"opt" + (brain === k ? " on" : "")} onClick={() => setBrain(k)}>
-                <span className="ic">{n.slice(0, 2)}</span><div className="tx"><b>{n}</b><span>{s}</span></div>
-                {k in found && <span className={"pill " + (found[k] ? "up" : "")}>{found[k] ? "Found" : "Not installed"}</span>}
-              </button>))}
-            <Nav />
+            <h1>Connect Claude Code</h1>
+            <p className="lead">Nova thinks with your own Claude Code, so your Claude plan covers the AI. Sign-in happens in Claude's own window, and you choose what it may do.</p>
+            <ClaudeConnect compact onReady={setAiReady} />
+            <Nav skip />
           </>}
           {step === "limits" && <>
             <h1>Set your limits</h1>
@@ -131,10 +144,11 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
             <div style={{ background: "var(--card2)", borderRadius: 16, padding: "4px 0", marginBottom: 28 }}>
               <div className="setrow"><span className="mut">Account</span><b>{me?.provider === "local" ? "On this Mac" : me?.email ?? me?.name}</b></div>
               <div className="setrow"><span className="mut">Broker</span><b>Nova Paper</b></div>
-              <div className="setrow"><span className="mut">Brain</span><b>{brains.find(([k]) => k === brain)?.[1]}</b></div>
+              <div className="setrow"><span className="mut">Brain</span><b>{aiReady ? "Claude Code · connected" : "Not connected yet"}</b></div>
               <div className="setrow"><span className="mut">Largest position · risk per trade</span><b>{lim.position_pct}% · {lim.risk_pct}%</b></div>
             </div>
             <div className="row" style={{ justifyContent: "space-between" }}><button className="btn" onClick={back}>Back</button><button className="btn primary" style={{ height: 44, padding: "0 28px" }} onClick={finish}>Open Nova</button></div>
+            {err && <div className="err" role="alert" style={{ marginTop: 14 }}>{err}</div>}
           </>}
         </div>
       </div>
@@ -142,6 +156,7 @@ export function Onboarding({ user, onDone }: { user: User | null; onDone: (u: Us
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
         Your portfolio, keys and orders never leave this Mac.
       </footer>
+      </div>
     </div>
   );
 }
