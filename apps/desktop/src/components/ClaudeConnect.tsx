@@ -82,11 +82,11 @@ export function ClaudeConnect({ onReady, compact }: { onReady?: (ready: boolean)
     <div className="cc-card">
       <div className="cc-row-top"><Buddy mood={waiting ? "think" : "happy"} size={compact ? 64 : 84} /><div>
         <h3>Sign in to Claude Code</h3>
-        <p className="mut">Found Claude Code {st.version}. Sign in with your Claude account. It opens in your browser, and the login stays with Claude Code, not Nova.</p>
+        <p className="mut">Found Claude Code {st.version}. Sign in with your Claude account. Nova opens Terminal and runs Claude Code's own sign-in (the same as /login), which then opens your browser. The login stays with Claude Code, not Nova.</p>
       </div></div>
       {waiting
         ? <div className="cc-wait"><span className="spinner" aria-hidden="true" />Finish signing in in your browser. Nova will notice by itself.</div>
-        : <button className="btn primary" style={{ alignSelf: "flex-start" }} disabled={!!busy} onClick={signIn}>{busy ? "Opening browser…" : "Sign in with Claude"}</button>}
+        : <button className="btn primary" style={{ alignSelf: "flex-start" }} disabled={!!busy} onClick={signIn}>{busy ? "Opening Terminal…" : "Sign in with Claude"}</button>}
       {err && <div className="err" role="alert">{err}</div>}
     </div>);
 
@@ -130,19 +130,7 @@ export function ClaudeConnect({ onReady, compact }: { onReady?: (ready: boolean)
           : <button className="btn primary" disabled={!!busy || !!mcpErr} onClick={() => act("install", async () => { await api.post("/v1/claude/mcp/install"); await loadMcp(); })}>{busy === "install" ? "Adding…" : "Add Nova to Claude Code"}</button>}
       </div>
 
-      <div className="cc-mcp-head"><b>Your Claude Code MCP servers</b>{mcp && <span className="mut">{others.filter((m) => m.state === "connected").length} of {others.length} connected</span>}
-        <button className="linkbtn" style={{ marginLeft: "auto" }} disabled={mcp === null && !mcpErr} onClick={loadMcp}>Refresh</button></div>
-      {mcpErr ? <div className="err" role="alert">Couldn't list MCP servers: {mcpErr} <button className="linkbtn" onClick={loadMcp}>Try again</button></div>
-        : mcp === null ? <div className="cc-wait"><span className="spinner" aria-hidden="true" />Asking Claude Code. This checks each server and can take up to a minute.</div>
-        : others.length === 0 ? <p className="mut" style={{ margin: 0 }}>No other MCP servers yet. Nova works fine without them.</p>
-        : <div className={"cc-mcp" + (compact ? " compact" : "")}>{others.map((m) => (
-          <div key={m.source + m.name} className="cc-mcp-row">
-            <span className="cc-dot" data-s={STATE[m.state]?.[1] ?? ""} />
-            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</span>
-            <span className="mut" style={{ fontSize: 12 }}>{m.source === "claude.ai" ? "claude.ai" : m.source === "plugin" ? "plugin" : m.transport}</span>
-            <span className={"pill " + (STATE[m.state]?.[1] ?? "")}>{STATE[m.state]?.[0] ?? m.status}</span>
-          </div>))}</div>}
-      {others.some((m) => m.state === "needs_auth" || m.state === "failed") && <p className="mut" style={{ fontSize: 12.5, margin: 0 }}>Servers that need sign-in or failed are fixed in Claude Code itself: run <code>claude</code> then <code>/mcp</code>. Nova only reads this list.</p>}
+      {!compact && <p className="mut" style={{ fontSize: 12.5, margin: 0 }}>Nova's chats only use Nova's own tools. To let them use more of your MCP servers, pick them in Settings → Tools.</p>}
       {err && <div className="err" role="alert">{err}</div>}
     </div>);
 }
