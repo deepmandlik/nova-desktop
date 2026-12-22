@@ -5,11 +5,11 @@ import { Header } from "../components/ui";
 const MODELS: [string, string][] = [["default", "Claude Code default"], ["opus", "Opus · deepest"], ["sonnet", "Sonnet · balanced"], ["haiku", "Haiku · fastest"]];
 
 type Msg = { who: "you" | "nova"; text: string };
-const SUGGEST = ["How is my book doing?", "What's my biggest risk right now?", "Explain the AVGO call", "Which positions are over 5%?"];
+const SUGGEST = ["How is my book doing?", "What's my biggest risk right now?", "Explain the AVGO plan", "Which positions are over 5%?"];
 
 export function Talk() {
   const [msgs, setMsgs] = useState<Msg[]>([{ who: "nova", text: "Hi. Ask me about your portfolio, a stock, or tonight's calls. I can suggest trades, but you place them." }]);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => { const q = sessionStorage.getItem("talk.ask") ?? ""; sessionStorage.removeItem("talk.ask"); return q; });
   const [busy, setBusy] = useState(false);
   const [model, setModel] = useState(() => localStorage.getItem("talk.model") ?? "default");
   const pick = (m: string) => { setModel(m); localStorage.setItem("talk.model", m); };
@@ -17,7 +17,7 @@ export function Talk() {
     if (!q.trim() || busy) return;
     setMsgs((m) => [...m, { who: "you", text: q }]); setText(""); setBusy(true);
     try { const r = await api.post<{ answer: string }>("/v1/brain/ask", { prompt: q, model }); setMsgs((m) => [...m, { who: "nova", text: r.answer }]); }
-    catch (e) { setMsgs((m) => [...m, { who: "nova", text: `I can't reach your AI right now: ${(e as Error).message.replace(/^.*?: /, "")}. Check Settings → Brain.` }]); }
+    catch (e) { setMsgs((m) => [...m, { who: "nova", text: `I can't reach your AI right now: ${(e as Error).message.replace(/^.*?: /, "")}. Check Settings → AI and voice.` }]); }
     finally { setBusy(false); }
   }
   return (
@@ -25,7 +25,7 @@ export function Talk() {
       <Header title="Talk to Nova"><span className="mut" style={{ fontSize: 12.5 }}>Read and propose only · you place orders</span></Header>
       <div className="page" style={{ maxWidth: 820, width: "100%", margin: "0 auto" }}>
         {msgs.map((m, i) => (
-          <div key={i} style={{ alignSelf: m.who === "you" ? "flex-end" : "flex-start", maxWidth: "78%", background: m.who === "you" ? "var(--accent)" : "var(--card)", color: m.who === "you" ? "#fff" : "var(--ink)", border: m.who === "you" ? 0 : "1px solid var(--line)", borderRadius: 14, padding: "10px 14px", whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{m.text}</div>
+          <div key={i} style={{ alignSelf: m.who === "you" ? "flex-end" : "flex-start", maxWidth: "78%", background: m.who === "you" ? "var(--accent)" : "var(--card)", color: m.who === "you" ? "var(--accent-ink)" : "var(--ink)", border: m.who === "you" ? 0 : "1px solid var(--line)", borderRadius: 14, padding: "10px 14px", whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{m.text}</div>
         ))}
         {busy && <div className="mut">Nova is thinking…</div>}
       </div>

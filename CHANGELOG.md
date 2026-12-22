@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.9 — 2026-12-22
+- New look: warm paper and deep green in light, soft charcoal and lilac in dark, on every screen
+- Nova picks the signals: nothing to select in Strategies, and Nova explains what it did with each one
+- Plans show Nova's advice, the signal behind each trade, and your portfolio before and after; skipped plans can be brought back
+- Onboarding redesigned, with a light/dark button on every step
+- Settings → Tools (MCP) lists your servers right away, with live status
+- Portfolio: timeframe beside the tabs, portfolio news on Overview (sample headlines), tabs renamed to Performance and Cash flow
+- Fixed: Portfolio cards were squeezed and Holdings scrolled inside itself
+- Fixed: "Open Nova" did nothing at the end of onboarding if you were already signed in
+- Fixed: "Money put in, by quarter" now adds up to the total
+
 ## 0.0.8 — 2026-12-20
 - Fixed: Nova couldn't find Claude Code when opened from Finder, or said "Not logged in"
 - Sign in with Claude opens Terminal and runs Claude Code's own login (same as /login)

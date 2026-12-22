@@ -20,6 +20,8 @@ export default function App() {
   const [page, setPage] = useState<Page>("home");
   const [settings, setSettings] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(0);
+  const [onboarded, setOnboarded] = useState(() => localStorage.getItem("onboarded") === "1");
+  const [tick, setTick] = useState(0);
   const [unread, setUnread] = useState(0);
   const [online, setOnline] = useState(navigator.onLine);
   const [mini, setMini] = useState(() => localStorage.getItem("side-mini") === "1");
@@ -40,7 +42,7 @@ export default function App() {
     t();
     const i = setInterval(t, 15000);
     return () => clearInterval(i);
-  }, [user, page, settings]);
+  }, [user, page, settings, tick]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") setMini((m) => !m);
@@ -58,12 +60,12 @@ export default function App() {
   if (userErr) return <ErrorScreen title="Nova couldn't open your data" body="Your saved portfolio is still on this Mac. Try again, and if it keeps happening, restart Nova."
     details={userErr} actions={[{ label: "Try again", primary: true, onClick: loadUser }, { label: "Restart engine", onClick: retry }]} />;
   if (user === undefined) return <Starting />;
-  if (!user || localStorage.getItem("onboarded") !== "1")
-    return <Onboarding user={user} onDone={(u) => { localStorage.setItem("onboarded", "1"); setUser(u); }} />;
+  if (!user || !onboarded)
+    return <Onboarding user={user} theme={theme} setTheme={setTheme} onDone={(u) => { localStorage.setItem("onboarded", "1"); setOnboarded(true); setUser(u); }} />;
 
   const pages: Record<Page, React.ReactElement> = {
     home: <Home go={setPage} name={user.name} />, talk: <Talk />, portfolio: <Portfolio />, chart: <ChartPage />,
-    orders: <Orders />, strategies: <Strategies go={setPage} />, research: <Research />,
+    orders: <Orders go={setPage} onChange={() => setTick((t) => t + 1)} />, strategies: <Strategies go={setPage} />, research: <Research />,
   };
   const initials = (user.name || user.email || "N").split(/[\s@]/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
   return (
@@ -80,7 +82,7 @@ export default function App() {
           {unread > 0 && <span style={{ position: "absolute", top: 6, right: 7, width: 8, height: 8, borderRadius: "50%", background: "var(--down)", border: "2px solid var(--frame)" }} />}
         </button>
         <button className="ib" onClick={() => setSettings("account")} aria-label="Account" title={user.email ?? "Account"}>
-          <span style={{ width: 26, height: 26, borderRadius: "50%", background: "var(--accent-soft)", color: "var(--accent)", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700 }}>{initials}</span>
+          <span style={{ width: 26, height: 26, borderRadius: "50%", background: "var(--accent)", color: "var(--accent-ink)", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700 }}>{initials}</span>
         </button>
       </header>
       <div className="shell">
@@ -91,7 +93,7 @@ export default function App() {
         </main>
       </div>
       {settings && <Settings tab={settings} setTab={setSettings} onClose={() => setSettings(null)} user={user} theme={theme} setTheme={setTheme}
-        onSignOut={async () => { await window.nova.signOut(); localStorage.removeItem("onboarded"); setSettings(null); setUser(null); }} />}
+        onSignOut={async () => { await window.nova.signOut(); localStorage.removeItem("onboarded"); setOnboarded(false); setSettings(null); setUser(null); }} />}
     </div>
   );
 }

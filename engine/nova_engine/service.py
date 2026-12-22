@@ -9,6 +9,7 @@ from .brokers import get_adapter
 from .db import DB, now
 from .nav import max_drawdown, twr
 from .risk import BookState, Limits, OrderIntent, check_order, passed
+from .strategies import STRATEGIES, resolve, review
 
 
 class Service:
@@ -146,6 +147,73 @@ class Service:
                     f"{'Filled' if state == 'filled' else state.title()}: {o['side'].upper()} {o['qty']:g} {o['symbol']}",
                     fill.reason or f"{acct['label']} · {acct['kind']}")
         return self.order(oid)
+
+    def plans(self) -> dict:
+        """Every call with Nova's advice, and what the book looks like if the user follows it."""
+        calls, s, limits, pos = self.calls(), self.summary(), self.limits(), self.positions()
+        acct = next((a for a in self.accounts() if a["kind"] == "paper" and a["tradable"]), None)
+        value: dict[str, float] = {}
+        for p in pos:
+            value[p["symbol"]] = value.get(p["symbol"], 0.0) + p["value"]
+        sectors = {p["symbol"]: p["sector"] for p in pos if p["sector"]}
+        last = {p["symbol"]: p["last"] for p in pos}
+        out = []
+        for c in calls:
+            book = BookState(equity=s["total"], position_value=value, day_pnl=s["day_abs"], last_price=last.get(c["symbol"]))
+            out.append({**c, "nova": review(c, acct or {"kind": "paper", "tradable": 0}, limits, book, s["cash"], sectors)})
+        rank = {"trim": 0, "sell": 1, "buy": 2}
+        out.sort(key=lambda c: (c["nova"]["verdict"] == "skip", rank[c["side"]], -c["nova"]["impact"]["position"][0]))
+        after, cash = dict(value), s["cash"]
+        for c in out:
+            if c["status"] == "new" and c["nova"]["verdict"] == "do":
+                after[c["symbol"]] = after.get(c["symbol"], 0.0) - c["nova"]["cash_change"]
+                cash += c["nova"]["cash_change"]
+        eq = s["total"] or 1
+
+        def top(v: dict) -> dict | None:
+            k = max(v, key=v.get, default=None)
+            return {"name": k, "pct": 100 * v[k] / eq} if k else None
+
+        def by_sector(v: dict) -> dict:
+            t: dict[str, float] = {}
+            for k, x in v.items():
+                t[sectors.get(k, "Other")] = t.get(sectors.get(k, "Other"), 0.0) + x
+            return t
+
+        big = top(by_sector(value))
+        cap = limits.position_pct
+        return {
+            "account": acct, "position_limit": cap, "plans": out,
+            "over_limit": [{"symbol": k, "pct": 100 * v / eq} for k, v in sorted(value.items(), key=lambda t: -t[1]) if 100 * v / eq > cap],
+            "over_after": sum(1 for v in after.values() if 100 * v / eq > cap + 1e-9),
+            "before": {"position": top(value), "sector": big, "cash": 100 * s["cash"] / eq},
+            "after": {"position": top(after), "cash": 100 * cash / eq,
+                      "sector": {"name": big["name"], "pct": 100 * by_sector(after).get(big["name"], 0) / eq} if big else None},
+        }
+
+    def strategies(self) -> list[dict]:
+        """What Nova follows, with how many signals each one has sent."""
+        seen: dict[str, dict] = {}
+        for c in self.calls():
+            st = resolve(c["strategy"])
+            if st:
+                n = seen.setdefault(st["id"], {"signals": 0, "waiting": 0, "placed": 0, "skipped": 0})
+                n["signals"] += 1
+                key = {"new": "waiting", "placed": "placed", "skipped": "skipped"}.get(c["status"])
+                if key:
+                    n[key] += 1
+        zero = {"signals": 0, "waiting": 0, "placed": 0, "skipped": 0}
+        return [{**{k: v for k, v in st.items() if k != "aliases"}, "sample": True, **seen.get(st["id"], zero)} for st in STRATEGIES]
+
+    def restore_call(self, call_id: str) -> None:
+        """Undo a skip. A placed call can't come back."""
+        c = self.db.one("SELECT status FROM calls WHERE id=?", (call_id,))
+        if not c:
+            raise KeyError("call not found")
+        if c["status"] != "skipped":
+            raise PermissionError("only a skipped plan can be brought back")
+        self.db.x("UPDATE calls SET status='new' WHERE id=?", (call_id,))
+        self.db.audit("user", "call.restore", {"id": call_id})
 
     def skip_call(self, call_id: str) -> None:
         self.db.x("UPDATE calls SET status='skipped' WHERE id=?", (call_id,))

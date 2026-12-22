@@ -18,8 +18,45 @@ POSITIONS = [
 ]
 
 
+# id, symbol, side, entry, stop, target, qty, reasons, strategy
+CALLS = [
+    ("c_seed0", "AVGO", "buy", 241.2, 229.5, 266.0, 3, ["Broadcom closed above its 20-day high with 1.8 times the usual trading.",
+                                                         "Its longer trend is up, and chip stocks are leading the market."], "20-day breakout"),
+    ("c_seed1", "MSFT", "trim", 468.1, 0, None, 10, ["Microsoft grew well past your limit for one holding.",
+                                                      "Nothing is wrong with the company. The position is just too big."], "Your position limit"),
+    ("c_seed2", "AMD", "buy", 140.5, 132.0, 158.0, 6, ["AMD beat its earnings forecast and raised its outlook."], "Earnings drift"),
+    ("c_seed3", "NVDA", "trim", 182.4, 0, None, 29, ["NVIDIA is your biggest holding, far past your limit for one stock."], "Your position limit"),
+    ("c_seed4", "AAPL", "sell", 226.9, 0, None, 18, ["Apple has used its 90 days and stopped short of its target.",
+                                                      "The rule leaves instead of hoping."], "Quality on pullback"),
+]
+
+
+def _add_call(db: DB, c: tuple, t: str) -> None:
+    cid, s, side, e, st, tg, q, rs, strat = c
+    db.x("INSERT OR IGNORE INTO calls (id, created_at, symbol, side, entry, stop, target, qty, reasons, strategy) VALUES (?,?,?,?,?,?,?,?,?,?)",
+         (cid, t, s, side, e, st, tg, q, json.dumps(rs), strat))
+
+
+def refresh_sample_calls(db: DB) -> None:
+    """Older installs hold sample plans whose text no longer matches the sample book. Only untouched sample rows change."""
+    if not db.setting("sample_data") or db.setting("sample_calls", 1) >= 2:
+        return
+    t = now()
+    for c in CALLS:
+        cid, s, side, e, st, tg, q, rs, strat = c
+        old = db.one("SELECT status FROM calls WHERE id=?", (cid,))
+        if old and old["status"] == "new":
+            db.x("UPDATE calls SET side=?, entry=?, stop=?, target=?, qty=?, reasons=?, strategy=? WHERE id=?",
+                 (side, e, st, tg, q, json.dumps(rs), strat, cid))
+        elif not old and db.one("SELECT 1 AS x FROM positions WHERE account_id='paper-1' AND symbol=? AND qty>=?", (s, q)):
+            _add_call(db, c, t)
+    db.set_setting("sample_calls", 2)
+    db.audit("system", "seed.refresh_calls", {})
+
+
 def seed(db: DB) -> None:
     if db.one("SELECT 1 AS x FROM accounts"):
+        refresh_sample_calls(db)
         return
     t = now()
     db.x("INSERT INTO accounts VALUES (?,?,?,?,?,?,?,?)", ("paper-1", "paper", "Nova Paper", "USD", "paper", 1, None, t))
@@ -59,19 +96,13 @@ def seed(db: DB) -> None:
     for r, bm in zip(unitize(rows), bench, strict=True):
         db.x("INSERT INTO nav_daily VALUES (?,?,?,?,?,?)",
              (r["date"], r["value"], r["units"], r["nav_per_unit"], r["net_flow"], bm))
-    calls = [
-        ("AVGO", "buy", 241.2, 229.5, 266.0, 3, ["Closed above the 20-day high on 1.8× volume", "Weekly trend up, above 10 and 30-week lines",
-                                                 "Sector strong: semis leading the market", "Risk 0.9% of book at the stop"], "APEX-Swing"),
-        ("MSFT", "trim", 468.1, 0, None, 4, ["Position is 6.1% of book, over the 5% cap", "Trim back to 5%, keep the core"], "Position cap"),
-        ("AMD", "buy", 140.5, 132.0, 158.0, 6, ["Pullback into the 140–141 support zone", "Higher low on the daily chart"], "Pullback"),
-    ]
-    for i, (s, side, e, st, tg, q, rs, strat) in enumerate(calls):
-        db.x("INSERT INTO calls (id, created_at, symbol, side, entry, stop, target, qty, reasons, strategy) VALUES (?,?,?,?,?,?,?,?,?,?)",
-             (f"c_seed{i}", t, s, side, e, st, tg, q, json.dumps(rs), strat))
-    for kind, title, body in [("brief", "Briefing ready", "2 setups, 1 trim, Fed at 04:00."),
+    for c in CALLS:
+        _add_call(db, c, t)
+    for kind, title, body in [("brief", "Briefing ready", "5 plans: 2 trims, 1 exit, 2 buys."),
                               ("alert", "AAPL near stop", "Within 1% of 224."),
-                              ("call", "New call: BUY AVGO", "20-day breakout, APEX-Swing 5/5.")]:
+                              ("call", "New call: BUY AVGO", "Closed above its 20-day high.")]:
         db.x("INSERT INTO notifications (ts, kind, title, body) VALUES (?,?,?,?)", (t, kind, title, body))
     db.set_setting("sample_data", True)
+    db.set_setting("sample_calls", 2)
     db.set_setting("brain", {"kind": "claude-code"})
     db.audit("system", "seed", {"positions": len(POSITIONS)})

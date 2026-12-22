@@ -3,9 +3,8 @@ import { api, Call, NavRow, pct, Position, Summary, usd, useData } from "../api"
 import { Page } from "../components/Sidebar";
 import { Header, Loading } from "../components/ui";
 
-const HEAT_L = ["#EEF0F3", "#FAD2CF", "#F28B82", "#CEEAD6", "#81C995", "#34A853"];
-const HEAT_D = ["#262626", "#4A2522", "#8C3B33", "#1E3B34", "#2F6B5E", "#6FD6C0"];
-const ALLOC = ["var(--accent)", "#34A853", "#F9AB00", "#BDC1C6", "#7A4FD6", "#2A9DA8"];
+const H = [0, 1, 2, 3, 4, 5].map((i) => `var(--h${i})`);
+const ALLOC = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c8)", "var(--c4)", "var(--c5)"];
 
 export function Home({ go, name }: { go: (p: Page) => void; name?: string }) {
   const s = useData<Summary>("/v1/summary");
@@ -19,8 +18,6 @@ export function Home({ go, name }: { go: (p: Page) => void; name?: string }) {
   const greet = (hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening") + (name ? `, ${name.split(" ")[0]}` : "");
   if (!s.data) return <><Header title={greet} /><Loading /></>;
   const d = s.data;
-  const dark = document.documentElement.dataset.theme === "dark";
-  const H = dark ? HEAT_D : HEAT_L;
   const n = nav.data ?? [];
   const rets = n.slice(-106).map((r, i, a) => (i ? r.nav_per_unit / a[i - 1].nav_per_unit - 1 : 0)).slice(1);
   const heat = rets.map((r) => (Math.abs(r) < 0.0005 ? H[0] : r < 0 ? H[r < -0.01 ? 2 : 1] : H[r > 0.01 ? 5 : r > 0.004 ? 4 : 3]));
@@ -84,8 +81,8 @@ export function Home({ go, name }: { go: (p: Page) => void; name?: string }) {
           </section>
           <section className="v2card" style={{ padding: "24px 26px" }}>
             <div className="row"><h2 style={{ margin: 0, flex: 1 }}>Allocation</h2><span className="mut" style={{ fontSize: 12 }}>{d.positions} positions</span></div>
-            <div className="allocbar">{alloc.map(([k, v], i) => <span key={k} style={{ width: `${(v / d.total) * 100}%`, background: ALLOC[i % ALLOC.length] }} />)}</div>
-            {alloc.map(([k, v], i) => <div key={k} className="row" style={{ padding: "5px 0", fontSize: 13.5 }}><span style={{ width: 10, height: 10, borderRadius: 3, background: ALLOC[i % ALLOC.length] }} /><span style={{ flex: 1 }}>{k}</span><b>{Math.round((v / d.total) * 100)}%</b></div>)}
+            <div className="allocbar">{alloc.map(([k, v], i) => <span key={k} style={{ width: `${(v / d.total) * 100}%`, background: k === "Cash" ? "var(--c8)" : ALLOC[i % ALLOC.length] }} />)}</div>
+            {alloc.map(([k, v], i) => <div key={k} className="row" style={{ padding: "5px 0", fontSize: 13.5 }}><span style={{ width: 10, height: 10, borderRadius: 3, background: k === "Cash" ? "var(--c8)" : ALLOC[i % ALLOC.length] }} /><span style={{ flex: 1 }}>{k}</span><b>{Math.round((v / d.total) * 100)}%</b></div>)}
             <p className="mut" style={{ fontSize: 12.5, margin: "auto 0 0", paddingTop: 10 }}>NISA holdings are tracked, never traded.</p>
           </section>
         </div>

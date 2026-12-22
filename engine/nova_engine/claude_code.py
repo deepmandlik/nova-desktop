@@ -147,6 +147,12 @@ def list_mcp() -> list[dict]:
     return parse_mcp_list(r.stdout, set(user_servers()))
 
 
+def quick_mcp() -> list[dict]:
+    """The user's own servers by name only, without starting them. No URLs, commands or keys leave this function."""
+    return [{"name": k, "source": "local", "usable": True, "transport": "http" if v.get("url") else "stdio",
+             "state": "not_checked", "status": "Checking", "is_nova": False} for k, v in user_servers().items()]
+
+
 def nova_command(discovery: str) -> list[str]:
     """How Claude Code should start Nova's MCP server: the bundled engine binary, or the dev venv."""
     base = [sys.executable, "mcp"] if getattr(sys, "frozen", False) else [sys.executable, "-m", "nova_engine", "mcp"]
