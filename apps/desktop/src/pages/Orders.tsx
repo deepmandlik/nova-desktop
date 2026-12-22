@@ -1,127 +1,165 @@
-import { useEffect, useMemo, useState } from "react";
-import { Account, api, Call, cleanErr, Order, useData } from "../api";
-import { Header, Tile } from "../components/ui";
-import { sampleBars } from "./Chart";
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { api, cleanErr, Order, Plan, planTitle, Plans, shares, STRAT_COLOR, usd, useData } from "../api";
+import { Buddy } from "../components/Buddy";
+import { Page } from "../components/Sidebar";
+import { Header, Loading, Seg, Tile } from "../components/ui";
 
 type Tab = "waiting" | "placed" | "skipped";
+const tabOf = (c: Plan): Tab => (c.status === "new" ? "waiting" : c.status === "skipped" ? "skipped" : "placed");
+const p1 = (n: number) => `${n.toFixed(1)}%`;
 
-/** Trade plans: Nova drafts, you read it in plain words, approve, then confirm. No order ticket. */
-export function Orders() {
-  const calls = useData<Call[]>("/v1/calls");
-  const accounts = useData<Account[]>("/v1/accounts");
-  const orders = useData<Order[]>("/v1/orders");
+/** Plans: Nova reads the signals, checks each against the real portfolio and explains it. You approve, then confirm. */
+export function Orders({ go, onChange }: { go: (p: Page) => void; onChange: () => void }) {
+  const data = useData<Plans>("/v1/plans");
   const [tab, setTab] = useState<Tab>("waiting");
   const [sel, setSel] = useState<string | null>(null);
   const [draft, setDraft] = useState<Order | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const all = calls.data ?? [];
-  const list = all.filter((c) => (tab === "waiting" ? c.status === "new" : tab === "skipped" ? c.status === "skipped" : c.status !== "new" && c.status !== "skipped"));
-  const call = list.find((c) => c.id === sel) ?? list[0];
-  const acct = (accounts.data ?? []).find((a) => a.kind === "paper" && a.tradable) ?? (accounts.data ?? [])[0];
-  useEffect(() => { setDraft(null); setErr(null); }, [call?.id]);
+  const [done, setDone] = useState<string | null>(null);
+  const d = data.data;
+  const list = (d?.plans ?? []).filter((c) => tabOf(c) === tab);
+  const plan = list.find((c) => c.id === sel) ?? list[0];
+  useEffect(() => { setDraft(null); setErr(null); }, [plan?.id]);
+  useEffect(() => {
+    if (!confirm) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setConfirm(false); };
+    addEventListener("keydown", k); return () => removeEventListener("keydown", k);
+  }, [confirm]);
+  const refresh = () => { data.reload(); onChange(); };
 
-  async function approve() {
-    if (!call || !acct) return;
-    setBusy(true); setErr(null);
-    try {
-      const d = await api.post<Order>("/v1/orders/draft", { call_id: call.id, account_id: acct.id });
-      setDraft(d);
-      if (d.state === "checked") setConfirm(true);
-    } catch (e) { setErr(cleanErr(e)); } finally { setBusy(false); }
+  async function run(fn: () => Promise<void>) {
+    setBusy(true); setErr(null); setDone(null);
+    try { await fn(); } catch (e) { setErr(cleanErr(e)); } finally { setBusy(false); }
   }
-  async function place() {
-    setConfirm(false); setBusy(true);
-    try {
-      const o = await api.post<Order>(`/v1/orders/${draft!.id}/place`, { confirmed: true });
-      setDraft(o); calls.reload(); orders.reload();
-      window.nova.notify(o.state === "rejected" ? "Paper order rejected" : "Paper order " + o.state, `${o.side.toUpperCase()} ${o.qty} ${o.symbol}`);
-    } catch (e) { setErr(cleanErr(e)); } finally { setBusy(false); }
-  }
-  async function skip() { if (!call) return; await api.post(`/v1/calls/${call.id}/skip`); setSel(null); calls.reload(); }
+  const approve = () => run(async () => {
+    const o = await api.post<Order>("/v1/orders/draft", { call_id: plan!.id, account_id: d!.account!.id });
+    setDraft(o);
+    if (o.state === "checked") setConfirm(true);
+  });
+  const place = () => { setConfirm(false); return run(async () => {
+    const o = await api.post<Order>(`/v1/orders/${draft!.id}/place`, { confirmed: true });
+    setDone(o.state === "rejected" ? `The paper order for ${o.symbol} was rejected${o.reject_reason ? `: ${o.reject_reason}` : "."}` : `${planTitle(plan!)} is approved. It is in your Approved list.`);
+    window.nova.notify(o.state === "rejected" ? "Paper order rejected" : "Paper order " + o.state, `${o.side.toUpperCase()} ${o.qty} ${o.symbol}`);
+    setSel(null); refresh();
+  }); };
+  const skip = () => run(async () => { await api.post(`/v1/calls/${plan!.id}/skip`); setDone(`${planTitle(plan!)} is skipped. You can bring it back from the Skipped list.`); setSel(null); refresh(); });
+  const restore = () => run(async () => { await api.post(`/v1/calls/${plan!.id}/restore`); setSel(null); refresh(); });
 
-  const count = (t: Tab) => all.filter((c) => (t === "waiting" ? c.status === "new" : t === "skipped" ? c.status === "skipped" : c.status !== "new" && c.status !== "skipped")).length;
+  if (!d) return <><Header title="Plans" />{data.error ? <div className="page"><div className="err" role="alert">Nova couldn't load your plans: {data.error}</div><button className="btn" style={{ alignSelf: "flex-start" }} onClick={data.reload}>Try again</button></div> : <Loading />}</>;
+  const count = (t: Tab) => d.plans.filter((c) => tabOf(c) === t).length;
+  const doing = list.filter((c) => c.nova.verdict === "do"), skipping = list.filter((c) => c.nova.verdict === "skip");
+  const row = (c: Plan) => <PlanRow key={c.id} c={c} on={c.id === plan?.id} pick={() => { setSel(c.id); setDone(null); }} />;
   return (
     <>
-      <Header title="Trade plans">
-        <div className="seg" role="tablist">{([["waiting", "Waiting"], ["placed", "Placed"], ["skipped", "Skipped"]] as [Tab, string][]).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => { setTab(k); setSel(null); }}>{l} · {count(k)}</button>))}</div>
+      <Header title="Plans"><span className="pill warn">Sample data</span>
+        <Seg items={[["waiting", `To decide · ${count("waiting")}`], ["placed", "Approved"], ["skipped", "Skipped"]]} value={tab} onChange={(t) => { setTab(t); setSel(null); setDone(null); }} />
       </Header>
       <div className="page">
-        <p className="mut" style={{ margin: "-10px 0 0" }}>Nova drafts a plan when a stock fits your strategies. You read it and decide. Paper account only.</p>
-        {list.length === 0 ? <section className="card empty">{tab === "waiting" ? "No plans waiting. Nova checks the market each evening." : "Nothing here yet."}</section> : <>
-          <div className="plan-cards">{list.slice(0, 6).map((c) => (
-            <button key={c.id} className={"card plan-card" + (c.id === call?.id ? " on" : "")} onClick={() => setSel(c.id)}>
-              <span className="row" style={{ gap: 12 }}><Tile symbol={c.symbol} size={40} />
-                <span style={{ flex: 1, textAlign: "left" }}><b>{c.symbol}</b><small className="mut">{c.strategy ?? "Nova"}</small></span>
-                <span className={"pill " + tone(c.side)}>{c.side.toUpperCase()}</span></span>
-              <span className="mut" style={{ fontSize: 12.5, textAlign: "left" }}>{rrText(c)}</span>
-            </button>))}</div>
-          {call && <PlanDetail call={call} draft={draft} err={err} busy={busy} acct={acct} onApprove={approve} onSkip={skip} waiting={call.status === "new"} />}
-        </>}
+        <p className="mut" style={{ margin: "-8px 0 0" }}>Nova reads the signals, checks them against your portfolio and explains each trade. You decide.</p>
+        {tab === "waiting" && <Checkup d={d} doing={doing.length} />}
+        {done && <div className="soft" role="status">{done}</div>}
+        {!plan ? <section className="card empty fill">{tab === "waiting" ? "Nothing to decide. Nova will add a new plan when it finds a good signal." : tab === "placed" ? "Nothing approved yet." : "Nothing skipped yet."}{err && <div className="err" role="alert">{err}</div>}</section>
+          : <div className="split fill">
+            <section className="v2card plist">
+              {tab === "waiting" ? <>
+                {doing.length > 0 && <h3>Do these, in this order<span>cash in or out</span></h3>}{doing.map(row)}
+                {skipping.length > 0 && <h3>Better to skip</h3>}{skipping.map(row)}
+              </> : list.map(row)}
+            </section>
+            <Detail c={plan} limit={d.position_limit}>
+              {draft?.state === "blocked" && <div className="err" style={{ marginTop: 14 }}>Blocked by your rules: {draft.reject_reason}</div>}
+              {err && <div className="err" role="alert" style={{ marginTop: 14 }}>{err}</div>}
+              <div className="pfoot">
+                {tab === "waiting" && <span className="mut">You get one last confirm before anything is sent. Paper money only.</span>}
+                <button className="btn" onClick={() => { sessionStorage.setItem("talk.ask", `Explain the plan to ${plan.side} ${plan.symbol}. Why now, and what could go wrong?`); go("talk"); }}>Ask Nova</button>
+                {tab === "waiting" && <><button className="btn" onClick={skip} disabled={busy}>Skip</button>
+                  <button className="btn primary" onClick={approve} disabled={busy || !d.account || blocked(plan)}>{busy ? "Checking…" : blocked(plan) ? "Blocked by your rules" : "Approve"}</button></>}
+                {tab === "skipped" && <button className="btn primary" onClick={restore} disabled={busy}>Bring it back</button>}
+              </div>
+            </Detail>
+          </div>}
       </div>
-      {confirm && draft && (
-        <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="cf-t">
-          <div className="card pad" style={{ width: 400 }}>
-            <h2 id="cf-t">Place this paper order?</h2>
-            <p>{draft.side.toUpperCase()} {draft.qty} {draft.symbol} at {draft.limit_price}, exit if below {draft.stop}. Account: {acct?.label}. All rule checks passed.</p>
-            <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn" onClick={() => setConfirm(false)}>Cancel</button><button className="btn primary" autoFocus onClick={place}>Place paper order</button></div>
-          </div>
-        </div>)}
+      {confirm && draft && plan && <Confirm c={plan} account={d.account?.label ?? "paper"} cancel={() => setConfirm(false)} place={place} />}
     </>
   );
 }
 
-const tone = (s: string) => (s === "buy" ? "up" : s === "sell" ? "down" : "warn");
-const rr = (c: Call) => (c.target && c.stop && c.entry !== c.stop ? Math.abs(c.target - c.entry) / Math.abs(c.entry - c.stop) : null);
-const rrText = (c: Call) => { const r = rr(c); return r ? `Aims to make $${r.toFixed(1)} for every $1 at risk` : c.side === "trim" ? `Trim ${c.qty} shares` : `${c.qty} shares`; };
+const blocked = (c: Plan) => c.nova.checks.some((x) => !x.ok) || c.nova.cash_change === 0;
 
-function PlanDetail({ call, draft, err, busy, acct, onApprove, onSkip, waiting }: {
-  call: Call; draft: Order | null; err: string | null; busy: boolean; acct?: Account; onApprove: () => void; onSkip: () => void; waiting: boolean;
-}) {
-  const bars = useMemo(() => sampleBars(call.symbol, call.entry).slice(-60), [call.symbol, call.entry]);
-  const lo = Math.min(...bars.map((b) => b.low), call.stop || Infinity), hi = Math.max(...bars.map((b) => b.high), call.target ?? 0);
-  const y = (p: number) => 250 - ((p - lo) / (hi - lo || 1)) * 230;
-  const risk = call.stop ? Math.abs(call.entry - call.stop) * call.qty : 0, reward = call.target ? Math.abs(call.target - call.entry) * call.qty : 0;
-  const pctOf = (p: number) => ((p / call.entry - 1) * 100).toFixed(1);
+function Checkup({ d, doing }: { d: Plans; doing: number }) {
+  const n = d.over_limit.length, b = d.before, a = d.after;
+  const title = !n ? "Your portfolio is in good shape" : `${n} holding${n > 1 ? "s are" : " is"} over your ${d.position_limit}% limit`;
+  const body = !n ? "Every holding is inside your limit, so nothing needs a rebalance." : `The biggest is ${d.over_limit[0].symbol} at ${p1(d.over_limit[0].pct)}. ${doing ? `Follow my ${doing} suggestion${doing > 1 ? "s" : ""} and ${d.over_after ? `${d.over_after} stay${d.over_after === 1 ? "s" : ""} over, so we go step by step.` : "everything fits again."}` : "I have no trim to suggest right now."}`;
+  const stats: [string, string, string, string][] = [];
+  if (b.position && a.position) stats.push(["Biggest holding", p1(b.position.pct), p1(a.position.pct), `${a.position.name}, limit ${d.position_limit}%`]);
+  if (b.sector && a.sector) stats.push(["Biggest sector", p1(b.sector.pct), p1(a.sector.pct), b.sector.name]);
+  stats.push(["Cash", p1(b.cash), p1(a.cash), "of your money"]);
   return (
-    <section className="card pad plan-detail">
-      <div className="col" style={{ gap: 14, minWidth: 0 }}>
-        <div className="row" style={{ gap: 12 }}><Tile symbol={call.symbol} size={44} /><div><h2 style={{ margin: 0, fontSize: 20 }}>{call.side === "buy" ? "Buy" : call.side === "sell" ? "Sell" : "Trim"} {call.symbol}</h2>
-          <span className="mut" style={{ fontSize: 13 }}>{call.entry} · strategy {call.strategy ?? "Nova"}</span></div></div>
-        <div className="plan-chart">
-          <svg viewBox="0 0 600 260" preserveAspectRatio="none" role="img" aria-label={`${call.symbol} last 60 days with plan levels`}>
-            {call.target && <rect x="0" y={y(call.target)} width="600" height={Math.max(0, y(call.entry) - y(call.target))} fill="var(--up-soft)" />}
-            {call.stop > 0 && <rect x="0" y={y(call.entry)} width="600" height={Math.max(0, y(call.stop) - y(call.entry))} fill="var(--down-soft)" />}
-            {bars.map((b, i) => { const x = i * 10 + 5, c = b.close >= b.open ? "var(--up)" : "var(--down)"; return <g key={i}><line x1={x} x2={x} y1={y(b.high)} y2={y(b.low)} stroke={c} /><rect x={x - 3} y={y(Math.max(b.open, b.close))} width="6" height={Math.max(1, Math.abs(y(b.open) - y(b.close)))} fill={c} /></g>; })}
-            <line x1="0" x2="600" y1={y(call.entry)} y2={y(call.entry)} stroke="var(--ink)" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
-          </svg>
-          {call.target && <span className="lvl up" style={{ top: `${(y(call.target) / 260) * 100}%` }}>Target {call.target} · +{pctOf(call.target)}%</span>}
-          <span className="lvl" style={{ top: `${(y(call.entry) / 260) * 100}%` }}>{call.side === "buy" ? "Buy" : "Sell"} at {call.entry}</span>
-          {call.stop > 0 && <span className="lvl down" style={{ top: `${(y(call.stop) / 260) * 100}%` }}>Exit if below {call.stop} · {pctOf(call.stop)}%</span>}
-        </div>
-        {risk > 0 && reward > 0 && <div>
-          <div className="row" style={{ gap: 3, height: 12 }}><span style={{ flex: risk, height: 12, borderRadius: 6, background: "var(--down)" }} /><span style={{ flex: reward, height: 12, borderRadius: 6, background: "var(--up)" }} /></div>
-          <div className="row mut" style={{ justifyContent: "space-between", fontSize: 12.5, marginTop: 6 }}><span>Could lose ${risk.toFixed(0)}</span><span>{rrText(call)}</span><span>Could make ${reward.toFixed(0)}</span></div>
-        </div>}
+    <section className="hero" aria-label="Portfolio check"><Buddy mood={n ? "think" : "happy"} size={78} />
+      <div className="tx"><b>{title}</b><p>{body}</p></div>
+      {stats.map(([t, x, y, s]) => <div key={t} className="stat"><small>{t}</small><b>{x === y ? x : <><span>{x} → </span>{y}</>}</b><small>{s}</small></div>)}
+    </section>);
+}
+
+export function StratTag({ s }: { s: { id: string; name: string } }) {
+  return <><i className="sdot" style={{ background: STRAT_COLOR[s.id] ?? STRAT_COLOR.other }} />{s.name}</>;
+}
+
+function PlanRow({ c, on, pick }: { c: Plan; on: boolean; pick: () => void }) {
+  const n = c.nova, ok = n.verdict === "do";
+  return (
+    <button className={"prow" + (on ? " on" : "")} aria-pressed={on} onClick={pick}><Tile symbol={c.symbol} size={38} />
+      <span className="tx"><b>{planTitle(c)}</b><small><StratTag s={n.strategy} /></small></span>
+      <span className="end"><b>{n.cash_change > 0 ? "+" : ""}{usd(n.cash_change)}</b>
+        <small className={c.status !== "new" ? "" : ok ? "up" : "warn"}>{c.status === "new" ? (ok ? "Nova agrees" : "Nova says skip") : c.status === "skipped" ? "Skipped" : "Approved"}</small></span>
+    </button>);
+}
+
+function Meter({ t, v, limit, note }: { t: string; v: [number, number]; limit?: number; note?: string }) {
+  const max = Math.max(v[0], v[1], limit ?? 0, 1) * 1.12, w = (x: number) => `${Math.min(100, (Math.max(0, x) / max) * 100)}%`;
+  return <div className="meter"><div className="top"><span>{t}</span><span>{v[0] !== v[1] && <span className="mut">{p1(v[0])} → </span>}<b>{p1(v[1])}</b></span></div>
+    <div className="track"><i style={{ width: w(Math.max(...v)) }} /><i style={{ width: w(Math.min(...v)) }} />{limit != null && <u style={{ left: w(limit) }} />}</div>{note && <small>{note}</small>}</div>;
+}
+
+function Detail({ c, limit, children }: { c: Plan; limit: number; children: ReactNode }) {
+  const n = c.nova, s = n.strategy, ok = n.verdict === "do", waiting = c.status === "new", settled = !waiting && c.status !== "skipped";
+  const facts: [string, string, string?][] = c.side === "buy"
+    ? [["You pay", usd(-n.cash_change)], ["Leave if it falls below", c.stop ? usd(c.stop, 2) : "Not set"], ...(n.risk != null ? [["You could lose", usd(n.risk), "down"] as [string, string, string]] : []), ...(n.reward != null ? [["You could make", usd(n.reward), "up"] as [string, string, string]] : [])]
+    : [["You get", usd(n.cash_change), "up"], ...(settled ? [] : [["After this", `${p1(n.impact.position[1])} in ${c.symbol}`], ["If you wait", `It stays at ${p1(n.impact.position[0])}`]] as [string, string][])];
+  const record = s.win != null && s.n ? `${s.win}% of ${s.n} sample trades won` : s.avg != null && s.n ? `${s.n} sample buys, ${s.avg > 0 ? "+" : ""}${s.avg}% on average` : s.rule;
+  const failed = n.checks.filter((x) => !x.ok).length;
+  return (
+    <section className="v2card">
+      <div className="row" style={{ gap: 14 }}><Tile symbol={c.symbol} size={46} />
+        <div style={{ flex: 1 }}><h2 style={{ margin: 0, fontSize: 22, letterSpacing: -.4 }}>{planTitle(c)}</h2><span className="mut" style={{ fontSize: 13.5 }}>{c.side === "buy" ? "Buy" : "Sell"} {shares(c.qty)} at about {usd(c.entry, 2)}</span></div>
+        <span className="pill">{c.side === "trim" ? "Rebalance" : c.side === "sell" ? "Exit" : "New buy"}</span></div>
+      <div className="p3">
+        <div className={"pbox " + (ok ? "do" : "skip")}><small>Nova's advice</small><b>{n.title}</b><p>{n.why}</p>
+          <div className="foot">{n.points.filter((x) => x.text !== n.why).map((x) => <div key={x.text} className="pt"><span aria-hidden="true">{x.ok ? "✓" : "!"}</span>{x.text}</div>)}</div></div>
+        <div className="pbox"><small>{s.id === "limit" ? "The rule behind it" : "The signal behind it"}</small><b><StratTag s={s} /></b>{c.reasons.map((r) => <p key={r}>{r}</p>)}<div className="foot mut">{record}</div></div>
+        <div className="pbox"><small>Your portfolio</small><b>{settled ? "Right now" : "Before and after"}</b>
+          <Meter t={c.symbol} v={n.impact.position} limit={limit} note={`Limit ${limit}%`} />
+          {n.impact.sector && <Meter t={n.sector!} v={n.impact.sector} note="Whole sector" />}
+          <Meter t="Cash" v={n.impact.cash} /></div>
       </div>
-      <div className="col" style={{ gap: 14 }}>
-        <div className="soft"><b>In plain words</b>{call.reasons.map((r) => <p key={r} className="mut" style={{ margin: "6px 0 0", lineHeight: 1.55 }}>{r}</p>)}</div>
-        <div className="soft"><b>Fits your rules</b>
-          {draft ? draft.checks.map((c) => <div key={c.rule} className="row" style={{ fontSize: 13, height: 28 }}><span className={c.ok ? "up" : "down"}>{c.ok ? "✓" : "✕"}</span><span style={{ flex: 1 }}>{c.rule.replace(/_/g, " ")}</span><span className="mut">{c.detail}</span></div>)
-            : <p className="mut" style={{ margin: "6px 0 0", fontSize: 13 }}>Checked in code when you approve: position size, risk per trade, open risk, daily loss, NISA lock.</p>}
-          {draft?.reject_reason && <div className="err" style={{ marginTop: 8 }}>{draft.reject_reason}</div>}
-        </div>
-        {err && <div className="err" role="alert">{err}</div>}
-        {waiting ? <>
-          <div className="row" style={{ marginTop: "auto", gap: 10 }}>
-            <button className="btn" style={{ flex: 1, height: 46 }} onClick={onSkip} disabled={busy}>Skip</button>
-            <button className="btn primary" style={{ flex: 2, height: 46 }} onClick={onApprove} disabled={busy || !acct || draft?.state === "blocked"}>{busy ? "Checking…" : draft?.state === "blocked" ? "Blocked by your rules" : "Approve plan"}</button>
-          </div>
-          <span className="mut" style={{ fontSize: 12, textAlign: "center" }}>Approving checks your rules, then asks you once more before anything is sent.</span>
-        </> : <span className="pill" style={{ alignSelf: "flex-start" }}>{call.status}</span>}
+      <div className="facts">{facts.map(([t, v, tone]) => <div key={t}><small>{t}</small><b className={tone}>{v}</b></div>)}</div>
+      {waiting && <details key={c.id} className="checks"><summary>{failed ? `${failed} of ${n.checks.length} safety checks failed` : `All ${n.checks.length} safety checks pass`}</summary>
+        {n.checks.map((x) => <div key={x.rule}><span className={x.ok ? "up" : "down"}>{x.ok ? "✓" : "✕"}</span><span style={{ textTransform: "capitalize" }}>{x.rule.replace(/_/g, " ")}</span><span className="mut">{x.detail}</span></div>)}</details>}
+      {children}
+    </section>);
+}
+
+function Confirm({ c, account, cancel, place }: { c: Plan; account: string; cancel: () => void; place: () => void }) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="cf-t" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
+      <div className="card pad" style={{ width: 420 }}>
+        <h2 id="cf-t">Place this paper order?</h2>
+        <p>{c.side === "buy" ? "Buy" : "Sell"} {shares(c.qty)} of {c.symbol} at about {usd(c.entry, 2)}{c.side === "buy" && c.stop ? `. Leave if it falls below ${usd(c.stop, 2)}` : ""}. Account: {account}. {c.nova.verdict === "skip" ? "Nova suggested skipping this one. " : ""}Your safety checks passed.</p>
+        <div className="row" style={{ justifyContent: "flex-end" }}><button ref={first} className="btn" onClick={cancel}>Cancel</button><button className="btn primary" onClick={place}>Place paper order</button></div>
       </div>
-    </section>
-  );
+    </div>);
 }

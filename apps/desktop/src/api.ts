@@ -68,3 +68,24 @@ export const errCode = (e: unknown) => { const m = cleanErr(e).match(/^([a-z_A-Z
 export type ClaudeStatus = { installed: boolean; signed_in: boolean; version: string | null; method: string | null; plan: string | null; email: string | null;
   state: "ready" | "not_signed_in" | "not_installed" | "error" | "timeout"; error: string | null; consent: { scopes: string[]; at: string } | null };
 export type McpRow = { name: string; source: "claude.ai" | "plugin" | "local"; transport: "http" | "stdio"; state: string; status: string; is_nova: boolean; usable?: boolean };
+
+export type StrategyInfo = { id: string; name: string; rule: string; trust: number | null; win: number | null; avg: number | null; n: number | null };
+export type Advice = { verdict: "do" | "skip"; title: string; why: string; points: { ok: boolean; text: string }[]; checks: Check[]; strategy: StrategyInfo; cash_change: number; sector: string | null;
+  impact: { position: [number, number]; sector: [number, number] | null; cash: [number, number] }; risk: number | null; reward: number | null };
+export type Plan = Call & { nova: Advice };
+export type Named = { name: string; pct: number };
+export type Plans = { account: Account | null; position_limit: number; plans: Plan[]; over_limit: { symbol: string; pct: number }[]; over_after: number;
+  before: { position: Named | null; sector: Named | null; cash: number }; after: { position: Named | null; sector: Named | null; cash: number } };
+export type StrategyRow = StrategyInfo & { kind: "rule" | "signal"; trust: number; sample: boolean; signals: number; waiting: number; placed: number; skipped: number };
+
+const VERB = { buy: "Buy", sell: "Sell", trim: "Trim" } as const;
+export const planTitle = (c: Pick<Call, "side" | "symbol">) => `${VERB[c.side]} ${c.symbol}`;
+export const shares = (n: number) => `${n.toLocaleString("en-US")} share${n === 1 ? "" : "s"}`;
+/** What Nova would actually have you do, in one sentence. */
+export const planAction = (c: Pick<Call, "side" | "symbol" | "qty" | "stop">, verdict: "do" | "skip") => {
+  if (verdict === "skip") return "Skip it. You still have the last word in Plans.";
+  if (c.side === "buy") return `Buy ${shares(c.qty)}${c.stop ? `, and leave if it falls below ${usd(c.stop, 2)}` : ""}.`;
+  return c.side === "sell" ? `Sell all ${shares(c.qty)}.` : `Sell ${shares(c.qty)} and keep the rest.`;
+};
+/** Strategy colours follow the design: one colour per signal, everywhere. */
+export const STRAT_COLOR: Record<string, string> = { limit: "var(--ink)", core: "var(--c1)", quality: "var(--c2)", breakout: "var(--c3)", drift: "var(--c6)", sector: "var(--c5)", other: "var(--c7)" };

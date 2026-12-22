@@ -106,7 +106,7 @@ export function ClaudeConnect({ onReady, compact }: { onReady?: (ready: boolean)
       <div className="cc-never"><b>Claude can never</b>{NEVER.map((n) => <span key={n}>✕ {n}</span>)}</div>
       <div className="row" style={{ gap: 10 }}>
         <button className="btn primary" disabled={!!busy} onClick={() => act("allow", async () => { await api.post("/v1/claude/consent", { scopes }); await load(); })}>{busy === "allow" ? "Saving…" : "Allow"}</button>
-        <span className="mut" style={{ fontSize: 12.5 }}>You can take this back any time in Settings → AI.</span>
+        <span className="mut" style={{ fontSize: 12.5 }}>You can take this back any time in Settings → AI and voice.</span>
       </div>
       {err && <div className="err" role="alert">{err}</div>}
     </div>);
@@ -115,7 +115,7 @@ export function ClaudeConnect({ onReady, compact }: { onReady?: (ready: boolean)
   const others = (mcp ?? []).filter((m) => !m.is_nova);
   return (
     <div className="cc-card">
-      <div className="cc-row-top"><Buddy mood="happy" size={compact ? 56 : 72} /><div style={{ flex: 1 }}>
+      <div className="cc-row-top hero"><Buddy mood="happy" size={compact ? 56 : 72} /><div style={{ flex: 1 }}>
         <h3>Claude Code is connected</h3>
         <p className="mut">{st.email ?? "Claude account"}{st.plan ? ` · ${cap(st.plan)}` : ""} · Claude Code {st.version} · allowed: {st.consent.scopes.map((s) => SCOPES.find((x) => x[0] === s)?.[1].toLowerCase()).join(", ")}</p>
       </div>
@@ -130,7 +130,7 @@ export function ClaudeConnect({ onReady, compact }: { onReady?: (ready: boolean)
           : <button className="btn primary" disabled={!!busy || !!mcpErr} onClick={() => act("install", async () => { await api.post("/v1/claude/mcp/install"); await loadMcp(); })}>{busy === "install" ? "Adding…" : "Add Nova to Claude Code"}</button>}
       </div>
 
-      {!compact && <p className="mut" style={{ fontSize: 12.5, margin: 0 }}>Nova's chats only use Nova's own tools. To let them use more of your MCP servers, pick them in Settings → Tools.</p>}
+      {!compact && <p className="mut" style={{ fontSize: 12.5, margin: 0 }}>Nova's chats only use Nova's own tools. To let them use more of your MCP servers, pick them in Settings → Tools (MCP).</p>}
       {err && <div className="err" role="alert">{err}</div>}
     </div>);
 }

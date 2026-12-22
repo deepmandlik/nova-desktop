@@ -156,6 +156,19 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
         svc.skip_call(cid)
         return {"ok": True}
 
+    @app.post("/v1/calls/{cid}/restore", dependencies=deps)
+    def restore(cid: str):
+        guard(lambda: svc.restore_call(cid))
+        return {"ok": True}
+
+    @app.get("/v1/plans", dependencies=deps)
+    def plans():
+        return svc.plans()
+
+    @app.get("/v1/strategies", dependencies=deps)
+    def strategies():
+        return svc.strategies()
+
     @app.get("/v1/orders", dependencies=deps)
     def orders():
         return svc.orders()
@@ -230,8 +243,9 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
         return claude_guard(claude_code.login)
 
     @app.get("/v1/claude/mcp", dependencies=deps)
-    def claude_mcp():
-        return claude_guard(claude_code.list_mcp)
+    def claude_mcp(check: bool = True):
+        # check=false answers at once from Claude Code's own config; the full list health-checks every server.
+        return claude_guard(claude_code.list_mcp if check else claude_code.quick_mcp)
 
     @app.post("/v1/claude/mcp/install", dependencies=deps)
     def claude_install():
