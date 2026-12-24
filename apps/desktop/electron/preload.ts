@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("nova", {
   onAuthChanged: (cb: (e: unknown) => void) => { const h = (_: unknown, e: unknown) => cb(e); ipcRenderer.on("auth:changed", h); return () => ipcRenderer.removeListener("auth:changed", h); },
   localSignIn: () => ipcRenderer.invoke("auth:local"),
   signOut: () => ipcRenderer.invoke("auth:signout"),
+  saveKey: (provider: string, key: string) => ipcRenderer.invoke("key:save", provider, key),
+  dropKey: (provider: string) => ipcRenderer.invoke("key:drop", provider),
   notify: (title: string, body: string) => ipcRenderer.invoke("notify", title, body),
   version: () => ipcRenderer.invoke("app:version"),
   boot: () => ipcRenderer.invoke("app:boot"),

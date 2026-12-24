@@ -70,6 +70,18 @@ SCHEMA = [
     CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
     CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
     """,
+    # v2: a second benchmark (Nasdaq 100) next to SPY
+    "ALTER TABLE nav_daily ADD COLUMN bench_qqq REAL;",
+    # v3: four safety limits. The two that stay keep the user's own numbers; the old history is kept in limits_v1.
+    """
+    ALTER TABLE limits RENAME TO limits_v1;
+    CREATE TABLE limits (
+        version INTEGER PRIMARY KEY AUTOINCREMENT, position_pct REAL NOT NULL, sector_pct REAL NOT NULL,
+        stop_pct REAL NOT NULL, dd_halt_pct REAL NOT NULL, created_at TEXT NOT NULL
+    );
+    INSERT INTO limits (position_pct, sector_pct, stop_pct, dd_halt_pct, created_at)
+        SELECT position_pct, 25.0, 10.0, dd_halt_pct, created_at FROM limits_v1 ORDER BY version DESC LIMIT 1;
+    """,
 ]
 
 

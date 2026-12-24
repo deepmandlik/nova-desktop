@@ -24,7 +24,8 @@ class ClaudeError(RuntimeError):
 
 
 # An app opened from Finder gets a bare PATH (/usr/bin:/bin...), so the CLI the user installed is not on it.
-EXTRA_DIRS = ["~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin", "~/.volta/bin"]
+EXTRA_DIRS = ["~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin", "~/.volta/bin",
+              "/Applications/Codex.app/Contents/Resources", "~/Applications/Codex.app/Contents/Resources"]
 
 
 def search_path() -> str:
@@ -90,21 +91,28 @@ def status() -> dict:
     return out
 
 
-def login() -> dict:
-    """Opens Terminal running `claude auth login` (the same as /login inside Claude Code).
-    The sign-in asks questions and opens the browser, so it needs a real terminal: run hidden it just hung.
-    The UI polls status() until signed_in."""
-    exe = _bin()
-    script = os.path.join(tempfile.gettempdir(), "nova-claude-login.command")
+def _terminal(args: list[str], title: str, slug: str, exe: str | None = None) -> dict:
+    """Runs a Claude Code command in Terminal. Sign-ins ask questions and open the browser, so they need a real terminal: run hidden they just hung."""
+    exe = exe or _bin()
+    script = os.path.join(tempfile.gettempdir(), f"nova-{slug}.command")
     with open(script, "w") as fh:
-        fh.write(f"#!/bin/zsh\nclear\necho 'Nova: signing in to Claude Code. Follow the steps, then come back to Nova.'\n"
-                 f"{shlex.quote(exe)} auth login\necho\necho 'Done. You can close this window.'\n")
+        fh.write(f"#!/bin/zsh\nclear\necho {shlex.quote(f'Nova: {title}. Follow the steps, then come back to Nova.')}\n"
+                 f"{shlex.join([exe, *args])}\necho\necho 'Done. You can close this window.'\n")
     os.chmod(script, 0o700)
     try:
         subprocess.run(["open", "-a", "Terminal", script], check=True, timeout=15, env=env())
     except (OSError, subprocess.SubprocessError) as e:
-        raise ClaudeError("failed", f"Could not open Terminal for the sign-in. Run `claude auth login` yourself. ({e})") from e
+        raise ClaudeError("failed", f"Could not open Terminal for the sign-in. Run `{os.path.basename(exe)} {shlex.join(args)}` yourself. ({e})") from e
     return {"started": True}
+
+
+def login() -> dict:
+    """Same as /login inside Claude Code. The UI polls status() until signed_in."""
+    return _terminal(["auth", "login"], "signing in to Claude Code", "claude-login")
+
+
+def mcp_login(server: str) -> dict:
+    return _terminal(["mcp", "login", "--", server], f"signing in to {server}", "mcp-login")
 
 
 def user_servers() -> dict:

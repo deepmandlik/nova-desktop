@@ -1,11 +1,11 @@
 import { Component, ReactNode, useState } from "react";
-import { Buddy, Mood } from "./Buddy";
+import { Nova } from "./Nova";
 
 export type Action = { label: string; onClick: () => void | Promise<void>; primary?: boolean };
 
 /** One layout for every blocking error: what happened, what it means for the user, and a way out. Never blames the user. */
-export function ErrorScreen({ title, body, actions, details, mood = "worried", inline }: {
-  title: string; body: ReactNode; actions: Action[]; details?: string; mood?: Mood; inline?: boolean;
+export function ErrorScreen({ title, body, actions, details, inline }: {
+  title: string; body: ReactNode; actions: Action[]; details?: string; inline?: boolean;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -15,7 +15,7 @@ export function ErrorScreen({ title, body, actions, details, mood = "worried", i
     <div className={"errscreen" + (inline ? " inline" : "")} role="alert">
       <div className="drag errscreen-bar" />
       <div className="errscreen-body">
-        <Buddy mood={mood} size={inline ? 120 : 170} />
+        <Nova act="guard" size={inline ? 120 : 170} />
         <h1>{title}</h1>
         <div className="lead">{body}</div>
         <div className="row" style={{ gap: 10, justifyContent: "center", flexWrap: "wrap" }}>

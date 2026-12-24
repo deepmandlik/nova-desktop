@@ -24,7 +24,7 @@ def test_summary_and_positions(client):
 
 
 def test_draft_and_place_paper(client):
-    o = client.post("/v1/orders/draft", json={"call_id": "c_seed0", "account_id": "paper-1"}).json()
+    o = client.post("/v1/orders/draft", json={"call_id": "c_seed1", "account_id": "paper-1"}).json()
     assert o["state"] == "checked", o["checks"]
     assert client.post(f"/v1/orders/{o['id']}/place", json={"confirmed": False}).status_code == 403
     placed = client.post(f"/v1/orders/{o['id']}/place", json={"confirmed": True}).json()
@@ -38,7 +38,7 @@ def test_nisa_order_blocked(client):
 
 
 def test_loosen_limits_needs_confirm(client):
-    body = {"position_pct": 10, "risk_pct": 1, "open_risk_pct": 6, "daily_loss_pct": 2, "dd_halt_pct": 25}
+    body = {"position_pct": 10, "sector_pct": 25, "stop_pct": 10, "dd_halt_pct": 25}
     assert client.put("/v1/limits", json=body).status_code == 403
     assert client.put("/v1/limits", json={**body, "confirmed": True}).status_code == 200
 
@@ -76,6 +76,7 @@ def test_claude_mcp_token_scoped(tmp_path, monkeypatch):
     assert c.post("/v1/claude/consent", json={"scopes": ["propose_plans"]}, headers=full).status_code == 400
     assert c.post("/v1/claude/consent", json={"scopes": ["read_portfolio"]}, headers=full).status_code == 200
     assert c.get("/v1/summary", headers=mh).status_code == 200
+    assert c.get("/v1/performance", headers=mh).status_code == 200
     assert c.get("/v1/orders", headers=mh).status_code == 403
     assert c.put("/v1/limits", json={}, headers=mh).status_code == 403
     assert c.post("/v1/calls", json={"symbol": "X", "side": "buy", "entry": 1, "stop": 0.9, "qty": 1}, headers=mh).status_code == 403

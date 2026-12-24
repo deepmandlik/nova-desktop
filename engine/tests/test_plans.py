@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -42,7 +44,35 @@ def test_advice_agrees_with_the_order_gate(client):
         o = client.post("/v1/orders/draft", json={"call_id": cid, "account_id": "paper-1"}).json()
         assert (o["state"] == "checked") == all(c["ok"] for c in n["checks"])
         if n["verdict"] == "do":
-            assert o["state"] == "checked"
+            assert (o["state"] == "checked") != n["wait"]
+
+
+def approve(client, cid):
+    o = client.post("/v1/orders/draft", json={"call_id": cid, "account_id": "paper-1"}).json()
+    return client.post(f"/v1/orders/{o['id']}/place", json={"confirmed": True}) if o["state"] == "checked" else o
+
+
+def test_a_buy_waits_for_the_sales_that_make_room(client):
+    _, p = by_id(client)
+    assert p["c_seed0"]["wait"] and "sales" in p["c_seed0"]["why"]
+    assert approve(client, "c_seed0")["state"] == "blocked"  # the gate only trusts the real book
+    for cid in ("c_seed3", "c_seed1", "c_seed4"):
+        assert approve(client, cid).status_code == 200
+    _, p = by_id(client)
+    assert not p["c_seed0"]["wait"] and approve(client, "c_seed0").json()["state"] == "filled"
+
+
+def test_old_limits_keep_the_users_numbers(tmp_path):
+    from nova_engine.db import DB, SCHEMA
+    path = str(tmp_path / "v2.db")
+    con = sqlite3.connect(path)
+    con.executescript("".join(SCHEMA[:2]) + "PRAGMA user_version=2;"
+                      "INSERT INTO limits (position_pct, risk_pct, open_risk_pct, daily_loss_pct, dd_halt_pct, created_at) VALUES (8,1,6,2,15,'x');")
+    con.close()
+    db = DB(path)
+    row = db.one("SELECT * FROM limits")
+    assert (row["position_pct"], row["sector_pct"], row["stop_pct"], row["dd_halt_pct"]) == (8, 25, 10, 15)
+    assert db.one("SELECT daily_loss_pct FROM limits_v1")["daily_loss_pct"] == 2
 
 
 def test_approved_plan_is_reported_not_judged_again(client):
@@ -92,4 +122,4 @@ def test_old_sample_plans_are_refreshed_but_decisions_kept(tmp_path):
 def test_quick_mcp_list_never_leaks_config(monkeypatch, client):
     monkeypatch.setattr(claude_code, "user_servers", lambda: {"x": {"url": "https://h/?key=SECRET"}, "y": {"command": "c", "env": {"K": "SECRET"}}})
     r = client.get("/v1/claude/mcp?check=false")
-    assert [(m["name"], m["transport"]) for m in r.json()] == [("x", "http"), ("y", "stdio")] and "SECRET" not in r.text
+    assert [(m["name"], m["transport"]) for m in r.json()["servers"]] == [("x", "http"), ("y", "stdio")] and "SECRET" not in r.text

@@ -3,6 +3,7 @@ import path from "node:path";
 import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
 import { emailSignIn, emailSignUp, handleCallback, localUser, resetPassword, signIn, signOut, updatePassword } from "./auth";
 import { Engine, startEngine } from "./engine";
+import { dropKey, readKeys, saveKey } from "./keys";
 
 let engine: Engine | null = null;
 let win: BrowserWindow | null = null;
@@ -21,6 +22,8 @@ async function boot() {
       bootError = `Nova's engine stopped (exit code ${code ?? "unknown"}).`;
       win?.webContents.send("engine:lost", bootError);
     });
+    // The engine keeps keys in memory only, so it gets them again at every start.
+    for (const [provider, key] of Object.entries(readKeys())) await api("POST", "/v1/brain/key", { provider, key, test: false }).catch(() => {});
   } catch (e) {
     engine = null;
     bootError = (e as Error).message || "Nova's engine did not start.";
@@ -43,7 +46,7 @@ function loadEnv() {
 async function api(method: string, route: string, body?: unknown) {
   if (!engine) throw new Error("ENGINE_DOWN: Nova's engine is not running.");
   const r = await fetch(engine.url + route, {
-    signal: AbortSignal.timeout(route.startsWith("/v1/claude/mcp") || route.startsWith("/v1/brain/ask") ? 200_000 : 60_000),
+    signal: AbortSignal.timeout(route.startsWith("/v1/claude/mcp") || route.startsWith("/v1/brain/") ? 200_000 : 60_000),
     method,
     headers: { Authorization: `Bearer ${engine.token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -91,6 +94,12 @@ app.whenReady().then(async () => {
     if (!/^\/v1\/[a-z0-9_/-]*(\?[\w=&.-]*)?$/i.test(route)) throw new Error("bad route");
     return api(method, route, body);
   });
+  ipcMain.handle("key:save", async (_e, provider: string, key: string) => {
+    const r = await api("POST", "/v1/brain/key", { provider, key }); // tested with the provider before it is kept
+    saveKey(provider, key);
+    return r;
+  });
+  ipcMain.handle("key:drop", async (_e, provider: string) => { dropKey(provider); return api("POST", "/v1/brain/key/forget", { kind: "key", provider }); });
   ipcMain.handle("auth:configured", () => ({ google: true, apple: true }));
   ipcMain.handle("auth:signin", async (_e, provider: "google" | "apple") => api("POST", "/v1/auth/user", await signIn(provider)));
   ipcMain.handle("auth:email-in", async (_e, email: string, password: string) => api("POST", "/v1/auth/user", await emailSignIn(email, password)));

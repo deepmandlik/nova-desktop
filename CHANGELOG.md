@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.10 — 2026-12-24
+- Ideas replaces Plans: see Nova's helpers at work, a clear list, and a full page for each idea with candles, both sides of the argument, and Approve or Skip
+- Talk redesigned: helpers check your portfolio and limits while you wait, answers come with charts, and past talks are kept on this Mac
+- Pick your AI: Claude Code, Codex, or an API key from six providers. Keys are locked with the macOS Keychain
+- Four safety limits with sliders, and a long-term goal you scroll to pick
+- Nova has new moves and stands on every page, clear of the charts
+- Portfolio: new Performance and Trades tabs, clearer Cash flow, and real company logos
+- Chart: drawing tools, a new watchlist and screener, and one price
+- Research: market mood, what changed for companies you own, and one list of all companies (sample data)
+- Settings: MCP finds your brokers by itself, nine simpler tabs
+- Index funds no longer count as "one stock" in the over-limit list
+- Prices, news and research are still sample data until a real source is connected
+
 ## 0.0.9 — 2026-12-22
 - New look: warm paper and deep green in light, soft charcoal and lilac in dark, on every screen
 - Nova picks the signals: nothing to select in Strategies, and Nova explains what it did with each one

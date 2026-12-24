@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextvars import ContextVar
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -13,9 +14,15 @@ mcp = FastMCP("nova", instructions=(
     "Nova never places orders from here: the user approves every plan inside Nova. All amounts are the user's private data."))
 
 
+TARGET: ContextVar[tuple[str, str] | None] = ContextVar("target", default=None)  # set when the engine itself runs a tool
+
+
 def _target() -> tuple[str, dict]:
     """Inside Nova the engine passes URL and token directly. From Claude Code they come from the discovery file
     the running engine writes, so a restart of Nova (new port) needs no reinstall."""
+    if TARGET.get():
+        url, token = TARGET.get()
+        return url, {"Authorization": f"Bearer {token}"}
     disc = os.environ.get("NOVA_DISCOVERY")
     if disc:
         try:
@@ -46,7 +53,7 @@ def _get(path: str, **params):
 
 @mcp.tool()
 def get_portfolio() -> dict:
-    """Total value, cash, today's change, return since start vs SPY, max drawdown."""
+    """Total value, cash, today's change, return since start vs the benchmark in `bench`, max drawdown."""
     return _get("/v1/summary")
 
 
@@ -58,8 +65,18 @@ def get_positions() -> list:
 
 @mcp.tool()
 def get_nav() -> list:
-    """Daily unitized NAV series (flow-immune) with SPY benchmark."""
+    """Daily unitized NAV series (flow-immune) with SPY and QQQ. Long: prefer get_performance."""
     return _get("/v1/nav")[-260:]
+
+
+@mcp.tool()
+def get_performance() -> dict:
+    """Return by month next to the user's benchmark (SPY or QQQ), plus Sharpe, Sortino, beta, worst drop and which holdings cause the risk.
+    Best source for any question about performance over time. Sample data when `sample` is true."""
+    r = _get("/v1/performance")
+    if r.get("report"):  # the daily and histogram series are for the app's charts, and too long to read
+        r["report"] = {k: v for k, v in r["report"].items() if k not in {"drawdown", "hist"}}
+    return r
 
 
 @mcp.tool()
@@ -77,7 +94,7 @@ def get_limits() -> dict:
 @mcp.tool()
 def propose_call(symbol: str, side: str, entry: float, stop: float, qty: float, reasons: list[str],
                  target: float | None = None, strategy: str | None = None) -> dict:
-    """Propose a trade idea. It appears in Nova's Plans screen; the user must press Place. side: buy | sell | trim."""
+    """Propose a trade idea. It appears in Nova's Ideas; the user must approve it. side: buy | sell | trim."""
     return _call("POST", "/v1/calls", json={
         "symbol": symbol, "side": side, "entry": entry, "stop": stop, "qty": qty, "reasons": reasons,
         "target": target, "strategy": strategy})

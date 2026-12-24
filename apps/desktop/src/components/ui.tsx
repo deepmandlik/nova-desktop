@@ -72,14 +72,16 @@ export function Spark({ values, color }: { values: number[]; color: string }) {
   return <svg width="80" height="24" viewBox="0 0 80 24"><polyline fill="none" stroke={color} strokeWidth="1.5" points={values.map((v, i) => `${(i / (values.length - 1)) * 80},${22 - ((v - min) / s) * 20}`).join(" ")} /></svg>;
 }
 
-/** Brand-coloured symbol tile. Real logos need a logo feed; until then a tile in the company's colour with its mark. */
-const LGM: Record<string, [string, string]> = {
-  VOO: ["#96151D", "V"], QQQ: ["#1C3F94", "Q"], TQQQ: ["#00599C", "TQ"], MSFT: ["#00A4EF", "M"], AAPL: ["#1D1D1F", "A"], NVDA: ["#76B900", "N"],
-  AVGO: ["#CC092F", "B"], COST: ["#E31837", "C"], GOOGL: ["#4285F4", "G"], GOOG: ["#4285F4", "G"], AMZN: ["#FF9900", "a"], AMD: ["#111111", "AMD"],
-  META: ["#0866FF", "M"], TSLA: ["#CC0000", "T"], ADBE: ["#FA0F00", "A"], "2914": ["#00A0E9", "JT"], "8306": ["#E60012", "MU"], SPY: ["#8C1515", "S"],
-  PLTR: ["#101010", "P"], JPM: ["#5A3E2B", "J"], LLY: ["#D52B1E", "L"], XOM: ["#CE1126", "X"],
-};
+// Logos ship inside the app, so no outside service ever learns what the user holds.
+const FILES = import.meta.glob<string>("../logos/*.png", { eager: true, query: "?inline", import: "default" });
+const LOGOS = Object.fromEntries(Object.entries(FILES).map(([k, v]) => [k.split("/").pop()!.replace(".png", ""), v]));
+LOGOS.GOOG = LOGOS.GOOGL;
+const WHITE_MARK = new Set(["AAPL", "AMZN", "PLTR", "V", "UNH", "DIS", "NKE", "ABBV", "BA", "CAT", "IBM", "UBER", "ASML", "INTC"]);
+const FULL = new Set(["VOO", "QQQ"]);
+/** The company's logo. A company without one gets a plain tile with its symbol, never a made-up colour. */
 export function Tile({ symbol, size = 32 }: { symbol: string; size?: number }) {
-  const [bg, t] = LGM[symbol] ?? ["#5F6368", symbol.slice(0, 2)];
-  return <span aria-hidden="true" style={{ width: size, height: size, flexShrink: 0, borderRadius: Math.round(size * 0.3), background: bg, boxShadow: "inset 0 0 0 1px var(--tile-edge)", color: "#fff", display: "grid", placeItems: "center", fontSize: Math.round(size * (t.length > 2 ? 0.3 : 0.38)), fontWeight: 800, letterSpacing: -0.3 }}>{t}</span>;
+  const src = LOGOS[symbol], box = { width: size, height: size, flexShrink: 0, borderRadius: Math.round(size * 0.28), display: "grid", placeItems: "center", overflow: "hidden" } as const;
+  if (!src) return <span aria-hidden="true" className="logo-none" style={{ ...box, fontSize: Math.max(8, Math.round(size * (symbol.length > 3 ? 0.26 : 0.32))) }}>{symbol.slice(0, 4)}</span>;
+  const s = Math.round(size * (FULL.has(symbol) ? 1 : 0.7));
+  return <span aria-hidden="true" className="logo" style={{ ...box, background: WHITE_MARK.has(symbol) ? "#17191C" : "#FFFFFF" }}><img src={src} alt="" width={s} height={s} style={{ objectFit: "contain", display: "block" }} /></span>;
 }
