@@ -9,13 +9,13 @@ import time
 from dataclasses import asdict
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from . import __version__, brain, claude_code
+from . import __version__, brain, claude_code, connections, providers
 from .db import DB
 from .risk import Limits
 from .seed import seed
-from .service import Service
+from .service import BENCH, Service
 
 
 class CallIn(BaseModel):
@@ -39,11 +39,10 @@ class PlaceIn(BaseModel):
 
 
 class LimitsIn(BaseModel):
-    position_pct: float
-    risk_pct: float
-    open_risk_pct: float
-    daily_loss_pct: float
-    dd_halt_pct: float
+    position_pct: float = Field(ge=1, le=50)
+    sector_pct: float = Field(ge=5, le=100)
+    stop_pct: float = Field(ge=1, le=30)
+    dd_halt_pct: float = Field(ge=5, le=50)
     confirmed: bool = False
 
 
@@ -57,6 +56,26 @@ class UserIn(BaseModel):
 class AskIn(BaseModel):
     prompt: str
     model: str = "default"
+    id: str | None = None  # lets the screen follow the look-ups while the answer is being made
+
+
+class BrainIn(BaseModel):
+    kind: str
+    provider: str | None = None
+
+
+class KeyIn(BaseModel):
+    provider: str
+    key: str
+    test: bool = True
+
+
+class ServerIn(BaseModel):
+    id: str
+
+
+class SearchIn(BaseModel):
+    q: str
 
 
 class ConsentIn(BaseModel):
@@ -64,7 +83,7 @@ class ConsentIn(BaseModel):
 
 
 # What Claude Code may do through Nova's MCP token: read, and propose a call. Nothing that places, cancels or changes limits.
-MCP_ROUTES = {("GET", "/v1/summary"), ("GET", "/v1/positions"), ("GET", "/v1/nav"), ("GET", "/v1/calls"),
+MCP_ROUTES = {("GET", "/v1/summary"), ("GET", "/v1/positions"), ("GET", "/v1/nav"), ("GET", "/v1/calls"), ("GET", "/v1/performance"),
               ("GET", "/v1/limits"), ("GET", "/v1/accounts"), ("POST", "/v1/calls")}
 SCOPES = {"read_portfolio", "propose_plans"}
 
@@ -94,8 +113,16 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
 
     app.state.write_discovery = write_discovery
 
+    asks: dict[str, list[str]] = {}  # one token per question, with what it looked up. Same narrow rights as Claude Code.
+
     def auth(request: Request, authorization: str = Header(default="")):
         if not secret or authorization == f"Bearer {secret}":
+            return
+        looked = asks.get(authorization.removeprefix("Bearer "))
+        if looked is not None:
+            if (request.method, request.url.path) not in MCP_ROUTES:
+                raise HTTPException(403, "The AI may only read and suggest in Nova.")
+            looked.append(request.url.path.removeprefix("/v1/"))
             return
         if authorization == f"Bearer {mcp_token}":
             consent = db.setting("claude_consent") or {}
@@ -116,6 +143,10 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
             raise HTTPException(403, str(e)) from e
         except KeyError as e:
             raise HTTPException(404, str(e)) from e
+
+    def about() -> str:
+        goal = db.setting("goal")
+        return "\n".join(x for x in (db.setting("system_prompt") or "", f"Their long-term goal is ${goal:,.0f}." if goal else "") if x)
 
     deps = [Depends(auth)]
 
@@ -138,6 +169,10 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
     @app.get("/v1/nav", dependencies=deps)
     def nav():
         return svc.nav()
+
+    @app.get("/v1/performance", dependencies=deps)
+    def performance():
+        return svc.performance()
 
     @app.get("/v1/transactions", dependencies=deps)
     def transactions():
@@ -214,8 +249,13 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
 
     @app.put("/v1/settings/{key}", dependencies=deps)
     def put_setting(key: str, body: dict):
-        if key in {"mcp_token", "claude_consent"}:
+        if key in {"mcp_token", "claude_consent", "mcp_seen", "mcp_added", "brain"}:
             raise HTTPException(403, "not settable here")
+        value = body.get("value")
+        if key == "goal" and value is not None and not (isinstance(value, int | float) and not isinstance(value, bool) and 0 < value < 1e12):
+            raise HTTPException(422, "The goal needs to be an amount above zero.")
+        if key == "benchmark" and value not in BENCH:
+            raise HTTPException(422, "Pick SPY or QQQ.")
         if key in {"live_mode"} and not body.get("confirmed"):
             raise HTTPException(403, "needs confirmation")
         db.set_setting(key, body.get("value"))
@@ -225,6 +265,79 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
     @app.get("/v1/brain/detect", dependencies=deps)
     def detect():
         return brain.detect()
+
+    def mind() -> dict:
+        return {"kind": "claude-code", "provider": None, **(db.setting("brain") or {})}
+
+    def engine_url() -> str:
+        return os.environ.get("NOVA_ENGINE_URL", "http://127.0.0.1:8765")
+
+    def key_guard(fn):
+        try:
+            return fn()
+        except providers.ProviderError as e:
+            raise HTTPException(400, {"code": "key", "message": str(e)}) from e
+
+    @app.get("/v1/brain/models", dependencies=deps)
+    def models():
+        m = mind()
+        if m["kind"] == "codex":
+            return [{"id": "codex", "label": "Codex default", "note": "Codex picks the model", "group": "Codex"}]
+        return key_guard(lambda: providers.models(m["provider"])) if m["kind"] == "key" else brain.MODELS
+
+    @app.get("/v1/brain/providers", dependencies=deps)
+    def provider_list():
+        return [{"id": k, "label": p["label"], "makes": p["makes"], "keys": p["keys"], "saved": k in providers.KEYS} for k, p in providers.PROVIDERS.items()]
+
+    @app.get("/v1/brain/status", dependencies=deps)
+    def brain_status(kind: str = "claude-code"):
+        """Found and signed in? Free and quick: nothing is asked of the AI."""
+        if kind == "codex":
+            return brain.codex_status()
+        return {**claude_code.status(), "path": claude_code.find("claude")}
+
+    @app.post("/v1/brain/login", dependencies=deps)
+    def brain_login(b: BrainIn):
+        return claude_guard(brain.codex_login if b.kind == "codex" else claude_code.login)
+
+    @app.post("/v1/brain/key", dependencies=deps)
+    def brain_key(k: KeyIn):
+        """The app sends the key here after the user types it, and again when the engine starts (test=false)."""
+        if k.test:
+            return {"models": len(key_guard(lambda: providers.check(k.provider, k.key)))}
+        if k.provider in providers.PROVIDERS:
+            providers.KEYS[k.provider] = k.key.strip()
+        return {"models": None}
+
+    @app.post("/v1/brain/key/forget", dependencies=deps)
+    def brain_key_forget(b: BrainIn):
+        providers.KEYS.pop(b.provider or "", None)
+        providers.MODELS.pop(b.provider or "", None)
+        if mind()["kind"] == "key" and mind()["provider"] == b.provider:
+            db.set_setting("brain", None)
+        db.audit("user", "brain.key.forget", {"provider": b.provider})
+        return {"ok": True}
+
+    @app.post("/v1/brain/test", dependencies=deps)
+    def brain_test(b: BrainIn):
+        token = secrets.token_hex(24)
+        looked = asks[token] = []
+        try:
+            return brain.test(b.kind, engine_url(), token, looked, b.provider)
+        finally:
+            asks.pop(token, None)
+
+    @app.post("/v1/brain/choose", dependencies=deps)
+    def brain_choose(b: BrainIn):
+        """The user picked this AI. For Claude Code that is also their yes to reading the portfolio and suggesting ideas."""
+        if b.kind not in {"claude-code", "codex", "key"} or (b.kind == "key" and b.provider not in providers.KEYS):
+            raise HTTPException(400, {"code": "bad_brain", "message": "Connect this AI first."})
+        value = {"kind": b.kind, "provider": b.provider if b.kind == "key" else None}
+        if b.kind == "claude-code" and not (db.setting("claude_consent") or {}).get("scopes"):
+            db.set_setting("claude_consent", {"scopes": sorted(SCOPES), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        db.set_setting("brain", value)
+        db.audit("user", "brain.choose", value)
+        return value
 
     def claude_guard(fn):
         try:
@@ -244,8 +357,47 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
 
     @app.get("/v1/claude/mcp", dependencies=deps)
     def claude_mcp(check: bool = True):
-        # check=false answers at once from Claude Code's own config; the full list health-checks every server.
-        return claude_guard(claude_code.list_mcp if check else claude_code.quick_mcp)
+        # check=false answers at once from what Nova saw last time; the full list health-checks every server.
+        if not check:
+            seen = db.setting("mcp_seen")
+            raw = [{**m, "state": "not_checked", "status": "Checking"} for m in seen] if seen else claude_guard(claude_code.quick_mcp)
+        else:
+            raw = claude_guard(claude_code.list_mcp)
+            db.set_setting("mcp_seen", raw)  # names and states only: no addresses or keys
+        found = connections.rows(raw)
+        have = {r["known"] for r in found}
+        added = db.setting("mcp_added") or []
+        return {"nova": next((m["state"] for m in raw if m["is_nova"]), None), "servers": [{**r, "added": r["key"] in added} for r in found],
+                "suggested": [x for x in connections.suggestions() if x["id"] not in have]}
+
+    @app.post("/v1/claude/mcp/search", dependencies=deps)
+    def mcp_search(b: SearchIn):
+        return claude_guard(lambda: connections.search(b.q))
+
+    @app.post("/v1/claude/mcp/add", dependencies=deps)
+    def mcp_add(b: ServerIn):
+        r = claude_guard(lambda: connections.add(b.id))
+        db.set_setting("mcp_added", sorted({*(db.setting("mcp_added") or []), r["key"]}))
+        db.audit("user", "claude.mcp.add", {"id": b.id})
+        return r
+
+    @app.post("/v1/claude/mcp/drop", dependencies=deps)
+    def mcp_drop(b: ServerIn):
+        added = db.setting("mcp_added") or []
+        if b.id not in added:
+            raise HTTPException(403, {"code": "not_ours", "message": "Nova only removes servers you added here."})
+        r = claude_guard(lambda: connections.remove(b.id))
+        db.set_setting("mcp_added", [x for x in added if x != b.id])
+        db.set_setting("mcp_use", [x for x in db.setting("mcp_use") or [] if x != b.id])
+        db.audit("user", "claude.mcp.drop", {"id": b.id})
+        return r
+
+    @app.post("/v1/claude/mcp/login", dependencies=deps)
+    def mcp_login(b: ServerIn):
+        known = {connections.key(m) for m in db.setting("mcp_seen") or []} | set(claude_code.user_servers())
+        if b.id not in known:
+            raise HTTPException(404, {"code": "not_found", "message": "Nova can't find that server."})
+        return claude_guard(lambda: claude_code.mcp_login(b.id))
 
     @app.post("/v1/claude/mcp/install", dependencies=deps)
     def claude_install():
@@ -278,20 +430,33 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
         db.audit("user", "claude.revoke", {})
         return {"ok": True}
 
+    progress: dict[str, list[str]] = {}
+
     @app.post("/v1/brain/ask", dependencies=deps)
     def ask(a: AskIn):
-        if (db.setting("brain") or {}).get("kind", "claude-code") == "claude-code" and not (db.setting("claude_consent") or {}).get("scopes"):
-            raise HTTPException(403, {"code": "no_consent", "message": "Approve Claude Code in Settings → AI first."})
-        kind = (db.setting("brain") or {}).get("kind", "claude-code")
-        url = os.environ.get("NOVA_ENGINE_URL", "http://127.0.0.1:8765")
-        try:
-            if a.model not in brain.MODELS:
+        m = mind()
+        if m["kind"] == "claude-code":
+            if not (db.setting("claude_consent") or {}).get("scopes"):
+                raise HTTPException(403, {"code": "no_consent", "message": "Connect your AI in Settings → AI and voice first."})
+            if not brain.model_id(a.model):
                 raise HTTPException(400, "unknown model")
-            return {"answer": brain.ask(a.prompt, kind, url, secret, model=a.model, use=db.setting("mcp_use") or [])}
-        except HTTPException:
-            raise
+        token = secrets.token_hex(24)
+        looked = asks[token] = []
+        if a.id:
+            progress[a.id] = looked
+        try:
+            answer = brain.ask(a.prompt, m["kind"], engine_url(), token, model=a.model, use=db.setting("mcp_use") or [], about=about(), provider=m["provider"])
+            return {"answer": answer, "looked": list(dict.fromkeys(looked))}
         except Exception as e:  # noqa: BLE001
             raise HTTPException(503, str(e)) from e
+        finally:
+            asks.pop(token, None)
+            progress.pop(a.id or "", None)
+
+    @app.get("/v1/brain/ask/{ask_id}", dependencies=deps)
+    def ask_progress(ask_id: str):
+        """What the answer being made has looked up so far."""
+        return {"looked": list(dict.fromkeys(progress.get(ask_id, [])))}
 
     @app.get("/v1/audit", dependencies=deps)
     def audit():

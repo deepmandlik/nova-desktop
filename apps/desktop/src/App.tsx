@@ -2,6 +2,8 @@ import type React from "react";
 import { useEffect, useState } from "react";
 import { api, Call, cleanErr, User } from "./api";
 import { Boundary, ErrorScreen } from "./components/ErrorScreen";
+import { Bell } from "./components/Bell";
+import { Nova } from "./components/Nova";
 import { I, Page, Sidebar } from "./components/Sidebar";
 import { ChartPage } from "./pages/Chart";
 import { Home } from "./pages/Home";
@@ -19,6 +21,7 @@ export default function App() {
   const [userErr, setUserErr] = useState<string | null>(null);
   const [page, setPage] = useState<Page>("home");
   const [settings, setSettings] = useState<string | null>(null);
+  const [bell, setBell] = useState(false);
   const [waiting, setWaiting] = useState(0);
   const [onboarded, setOnboarded] = useState(() => localStorage.getItem("onboarded") === "1");
   const [tick, setTick] = useState(0);
@@ -64,20 +67,20 @@ export default function App() {
     return <Onboarding user={user} theme={theme} setTheme={setTheme} onDone={(u) => { localStorage.setItem("onboarded", "1"); setOnboarded(true); setUser(u); }} />;
 
   const pages: Record<Page, React.ReactElement> = {
-    home: <Home go={setPage} name={user.name} />, talk: <Talk />, portfolio: <Portfolio />, chart: <ChartPage />,
-    orders: <Orders go={setPage} onChange={() => setTick((t) => t + 1)} />, strategies: <Strategies go={setPage} />, research: <Research />,
+    home: <Home go={setPage} name={user.name} />, talk: <Talk go={setPage} />, portfolio: <Portfolio />, chart: <ChartPage />,
+    orders: <Orders go={setPage} onChange={() => setTick((t) => t + 1)} />, strategies: <Strategies go={setPage} />, research: <Research go={setPage} />,
   };
   const initials = (user.name || user.email || "N").split(/[\s@]/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
   return (
     <div className="app">
       <header className="topbar drag">
         <button className="ib" onClick={() => setMini(!mini)} aria-label={mini ? "Show sidebar" : "Hide sidebar"} title="Toggle sidebar (⌘\)">{I("M4 5h16v14H4zM9 5v14")}</button>
-        <span className="sp" />
+        <span className="sp" />{page === "chart" && !settings && <span className="topnova" aria-hidden="true"><Nova act="look" size={47} /></span>}
         <span className="mode" title="Orders go to the paper account"><i />Paper trading</span>
         <button className="ib" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Switch theme" title="Switch theme">
           {theme === "dark" ? I("M12 3v2M12 19v2M5 5l1.5 1.5M17.5 17.5L19 19M3 12h2M19 12h2M5 19l1.5-1.5M17.5 6.5L19 5M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z") : I("M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z")}
         </button>
-        <button className="ib" style={{ position: "relative" }} onClick={() => setSettings("notifications")} aria-label={`Notifications, ${unread} unread`} title="Notifications">
+        <button className="ib" style={{ position: "relative" }} onClick={() => setBell(!bell)} aria-expanded={bell} data-bell aria-label={`Notifications, ${unread} unread`} title="Notifications">
           {I("M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 21h4")}
           {unread > 0 && <span style={{ position: "absolute", top: 6, right: 7, width: 8, height: 8, borderRadius: "50%", background: "var(--down)", border: "2px solid var(--frame)" }} />}
         </button>
@@ -88,10 +91,11 @@ export default function App() {
       <div className="shell">
         <Sidebar page={page} go={setPage} waiting={waiting} mini={mini} openSettings={(t) => setSettings(t ?? "general")} />
         <main className="main">
-          {!online && <div className="banner warn" role="status">You're offline. Prices and Claude won't update until you're back online. Your portfolio is still here.</div>}
+          {!online && <div className="banner warn" role="status">You're offline. Prices and Nova's answers won't update until you're back online. Your portfolio is still here.</div>}
           <Boundary resetKey={page}>{pages[page]}</Boundary>
         </main>
       </div>
+      {bell && <Bell onClose={() => setBell(false)} onRead={() => setUnread(0)} openSettings={() => { setBell(false); setSettings("notifications"); }} />}
       {settings && <Settings tab={settings} setTab={setSettings} onClose={() => setSettings(null)} user={user} theme={theme} setTheme={setTheme}
         onSignOut={async () => { await window.nova.signOut(); localStorage.removeItem("onboarded"); setOnboarded(false); setSettings(null); setUser(null); }} />}
     </div>
@@ -105,7 +109,7 @@ function Starting() {
 function EngineDown({ error, retry, details }: { error: string | null; retry: () => Promise<void>; details: () => Promise<string> }) {
   const [log, setLog] = useState<string>("");
   useEffect(() => { details().then(setLog); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <ErrorScreen title="Nova's engine isn't running" mood="worried"
+  return <ErrorScreen title="Nova's engine isn't running"
     body={<>{(error ?? "The part of Nova that keeps your portfolio didn’t start").replace(/\.?$/, ".")} Nothing was lost: your data stays on this Mac, and no orders were sent.</>}
     details={log} actions={[{ label: "Start it again", primary: true, onClick: retry }, { label: "Quit Nova", onClick: () => window.close() }]} />;
 }

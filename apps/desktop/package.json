@@ -1,7 +1,7 @@
 {
   "name": "nova-desktop",
   "productName": "Nova",
-  "version": "0.0.9",
+  "version": "0.0.10",
   "description": "Nova — your investing agent",
   "private": true,
   "main": "dist-electron/main.js",

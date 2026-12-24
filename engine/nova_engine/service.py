@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 import uuid
 
+from . import analytics
 from .brokers import get_adapter
 from .db import DB, now
 from .nav import max_drawdown, twr
 from .risk import BookState, Limits, OrderIntent, check_order, passed
-from .strategies import STRATEGIES, resolve, review
+from .strategies import SECTORS, STRATEGIES, by_sector, one_company, resolve, review
+
+BENCH = {"SPY": "benchmark", "QQQ": "bench_qqq"}
 
 
 class Service:
@@ -33,6 +36,21 @@ class Service:
     def nav(self) -> list[dict]:
         return self.db.q("SELECT * FROM nav_daily ORDER BY date")
 
+    def bench(self) -> str:
+        b = self.db.setting("benchmark")
+        return b if b in BENCH else "SPY"
+
+    def performance(self) -> dict:
+        """Every performance number, against the benchmark the user picked."""
+        name = self.bench()
+        navs = [n for n in self.nav() if n[BENCH[name]]]
+        value: dict[str, float] = {}
+        for p in self.positions():
+            value[p["symbol"]] = value.get(p["symbol"], 0.0) + p["value"]
+        sectors = {p["symbol"]: p["sector"] for p in self.positions() if p["sector"]}
+        rep = analytics.report([n["date"] for n in navs], [n["nav_per_unit"] for n in navs], [n[BENCH[name]] for n in navs], name) if len(navs) > 2 else None
+        return {"report": rep, "mix": analytics.risk_mix(value, sectors), "sample": bool(self.db.setting("sample_data"))}
+
     def summary(self) -> dict:
         pos = self.positions()
         invested = sum(p["value"] for p in pos)
@@ -40,12 +58,14 @@ class Service:
         total = invested + cash
         navs = self.nav()
         series = [n["nav_per_unit"] for n in navs]
-        bench = [n["benchmark"] for n in navs if n["benchmark"]]
+        col = BENCH[self.bench()]
+        bench = [n[col] for n in navs if n[col]]
         day = (series[-1] / series[-2] - 1) if len(series) > 1 else 0.0
         return {
             "total": round(total, 2), "cash": cash, "invested": round(invested, 2),
             "day_pct": day, "day_abs": round(total * day, 2),
-            "twr": twr(series), "bench_twr": twr(bench), "max_dd": max_drawdown(series) if series else 0.0,
+            "twr": twr(series), "bench_twr": twr(bench), "bench": self.bench(), "max_dd": max_drawdown(series) if series else 0.0,
+            "now_dd": max(0.0, 1 - series[-1] / max(series)) if series else 0.0,
             "nav_per_unit": series[-1] if series else 100.0, "positions": len(pos),
             "unrealized": round(sum(p["pnl"] for p in pos), 2),
         }
@@ -55,7 +75,7 @@ class Service:
         row = self.db.one("SELECT * FROM limits ORDER BY version DESC LIMIT 1")
         if not row:
             return Limits()
-        return Limits(row["position_pct"], row["risk_pct"], row["open_risk_pct"], row["daily_loss_pct"], row["dd_halt_pct"])
+        return Limits(row["position_pct"], row["sector_pct"], row["stop_pct"], row["dd_halt_pct"])
 
     def set_limits(self, new: Limits, confirmed: bool) -> Limits:
         cur = self.limits()
@@ -63,8 +83,8 @@ class Service:
         if loosens and not confirmed:
             raise PermissionError("loosening limits needs confirmation in the app")
         self.db.x(
-            "INSERT INTO limits (position_pct, risk_pct, open_risk_pct, daily_loss_pct, dd_halt_pct, created_at) VALUES (?,?,?,?,?,?)",
-            (new.position_pct, new.risk_pct, new.open_risk_pct, new.daily_loss_pct, new.dd_halt_pct, now()),
+            "INSERT INTO limits (position_pct, sector_pct, stop_pct, dd_halt_pct, created_at) VALUES (?,?,?,?,?)",
+            (new.position_pct, new.sector_pct, new.stop_pct, new.dd_halt_pct, now()),
         )
         self.db.audit("user", "limits.set", vars(new))
         return new
@@ -88,19 +108,27 @@ class Service:
         self.notify("call", f"New call: {side.upper()} {symbol.upper()}", reasons[0] if reasons else "")
         return self.db.one("SELECT * FROM calls WHERE id=?", (cid,))
 
-    def _book(self, symbol: str) -> BookState:
+    def sectors(self) -> dict[str, str]:
+        return {**SECTORS, **{p["symbol"]: p["sector"] for p in self.positions() if p["sector"]}}
+
+    def _book(self, symbol: str, value: dict[str, float] | None = None) -> BookState:
+        """The real portfolio as the risk gate sees it. Pass `value` to ask about a changed one."""
         s = self.summary()
-        pos = {p["symbol"]: p["value"] for p in self.positions()}
+        if value is None:
+            value = {}
+            for p in self.positions():
+                value[p["symbol"]] = value.get(p["symbol"], 0.0) + p["value"]
         last = self.db.one("SELECT last FROM positions WHERE symbol=?", (symbol,))
-        return BookState(equity=s["total"], position_value=pos, open_risk=0.0, day_pnl=s["day_abs"],
-                         drawdown_pct=0.0, last_price=last["last"] if last else None)
+        return BookState(equity=s["total"], position_value=value, sector_value=by_sector(value, self.sectors()),
+                         drawdown_pct=100 * s["now_dd"], last_price=last["last"] if last else None)
 
     def draft_order(self, call_id: str, account_id: str, actor: str = "user") -> dict:
         call = self.db.one("SELECT * FROM calls WHERE id=?", (call_id,))
         acct = self.db.one("SELECT * FROM accounts WHERE id=?", (account_id,))
         if not call or not acct:
             raise KeyError("call or account not found")
-        checks = check_order(OrderIntent(call["symbol"], call["side"], call["qty"], call["entry"], call["stop"]),
+        checks = check_order(OrderIntent(call["symbol"], call["side"], call["qty"], call["entry"], call["stop"],
+                                         self.sectors().get(call["symbol"])),
                              acct, self.limits(), self._book(call["symbol"]), live=bool(self.db.setting("live_mode", False)))
         oid = "o_" + uuid.uuid4().hex[:8]
         state = "checked" if passed(checks) else "blocked"
@@ -155,12 +183,15 @@ class Service:
         value: dict[str, float] = {}
         for p in pos:
             value[p["symbol"]] = value.get(p["symbol"], 0.0) + p["value"]
-        sectors = {p["symbol"]: p["sector"] for p in pos if p["sector"]}
-        last = {p["symbol"]: p["last"] for p in pos}
-        out = []
+        sectors, who = self.sectors(), acct or {"kind": "paper", "tradable": 0}
+        judge = lambda c, freed=None: review(c, who, limits, self._book(c["symbol"], value), s["cash"], sectors, freed)  # noqa: E731
+        sales = {c["id"]: judge(c) for c in calls if c["side"] != "buy"}
+        freed = dict(value)  # the portfolio once the sales Nova agrees with are done
         for c in calls:
-            book = BookState(equity=s["total"], position_value=value, day_pnl=s["day_abs"], last_price=last.get(c["symbol"]))
-            out.append({**c, "nova": review(c, acct or {"kind": "paper", "tradable": 0}, limits, book, s["cash"], sectors)})
+            n = sales.get(c["id"])
+            if n and c["status"] == "new" and n["verdict"] == "do":
+                freed[c["symbol"]] = freed.get(c["symbol"], 0.0) - n["cash_change"]
+        out = [{**c, "nova": sales.get(c["id"]) or judge(c, self._book(c["symbol"], freed))} for c in calls]
         rank = {"trim": 0, "sell": 1, "buy": 2}
         out.sort(key=lambda c: (c["nova"]["verdict"] == "skip", rank[c["side"]], -c["nova"]["impact"]["position"][0]))
         after, cash = dict(value), s["cash"]
@@ -174,21 +205,18 @@ class Service:
             k = max(v, key=v.get, default=None)
             return {"name": k, "pct": 100 * v[k] / eq} if k else None
 
-        def by_sector(v: dict) -> dict:
-            t: dict[str, float] = {}
-            for k, x in v.items():
-                t[sectors.get(k, "Other")] = t.get(sectors.get(k, "Other"), 0.0) + x
-            return t
+        def stocks(v: dict) -> dict:
+            return {k: x for k, x in v.items() if one_company(k, sectors)}
 
-        big = top(by_sector(value))
+        big = top({k: v for k, v in by_sector(value, sectors).items() if k != "ETF"})
         cap = limits.position_pct
         return {
-            "account": acct, "position_limit": cap, "plans": out,
-            "over_limit": [{"symbol": k, "pct": 100 * v / eq} for k, v in sorted(value.items(), key=lambda t: -t[1]) if 100 * v / eq > cap],
-            "over_after": sum(1 for v in after.values() if 100 * v / eq > cap + 1e-9),
-            "before": {"position": top(value), "sector": big, "cash": 100 * s["cash"] / eq},
-            "after": {"position": top(after), "cash": 100 * cash / eq,
-                      "sector": {"name": big["name"], "pct": 100 * by_sector(after).get(big["name"], 0) / eq} if big else None},
+            "account": acct, "position_limit": cap, "sector_limit": limits.sector_pct, "plans": out,
+            "over_limit": [{"symbol": k, "pct": 100 * v / eq} for k, v in sorted(value.items(), key=lambda t: -t[1]) if 100 * v / eq > cap and one_company(k, sectors)],
+            "over_after": sum(1 for k, v in after.items() if 100 * v / eq > cap + 1e-9 and one_company(k, sectors)),
+            "before": {"position": top(stocks(value)), "sector": big, "cash": 100 * s["cash"] / eq},
+            "after": {"position": top(stocks(after)), "cash": 100 * cash / eq,
+                      "sector": {"name": big["name"], "pct": 100 * by_sector(after, sectors).get(big["name"], 0) / eq} if big else None},
         }
 
     def strategies(self) -> list[dict]:
@@ -233,7 +261,7 @@ class Service:
                 self.db.x("UPDATE positions SET qty=?, avg_cost=?, last=?, as_of=? WHERE account_id=? AND symbol=?",
                           (nq, avg, price, now(), account_id, symbol))
         elif sign > 0:
-            self.db.x("INSERT INTO positions VALUES (?,?,?,?,?,?,?)", (account_id, symbol, qty, price, price, None, now()))
+            self.db.x("INSERT INTO positions VALUES (?,?,?,?,?,?,?)", (account_id, symbol, qty, price, price, SECTORS.get(symbol), now()))
 
     # ---------- notifications, alerts
     def notify(self, kind: str, title: str, body: str) -> None:

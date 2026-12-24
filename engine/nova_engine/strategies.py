@@ -31,11 +31,10 @@ def resolve(name: str | None) -> dict | None:
 
 FAILED = {
     "position_size": "It would be {w1:.1f}% of your money, over your {position_pct:g}% limit for one holding.",
-    "risk_per_trade": "You could lose more than {risk_pct:g}% of your money if it goes wrong.",
-    "open_risk": "All your open trades together would risk more than {open_risk_pct:g}%.",
+    "sector_size": "{area} would be {s1:.1f}% of your money, over your {sector_pct:g}% limit for one area.",
+    "stop_loss": "The exit is too far away. You could lose more than {stop_pct:g}% on this trade.",
     "has_stop": "The plan has no exit price, so the loss has no floor.",
-    "daily_loss": "You hit your daily loss limit, so new orders wait until tomorrow.",
-    "drawdown": "Your portfolio is in a drawdown pause.",
+    "drawdown": "You are {dd:.1f}% below your peak, so Nova pauses new buys.",
     "price_sanity": "The price moved too far from the plan. It needs a fresh look.",
     "account_tradable": "This account is locked. Nova never trades it.",
     "mode": "Live trading is off.",
@@ -44,8 +43,35 @@ FAILED = {
 }
 
 
-def review(call: dict, account: dict, limits: Limits, book: BookState, cash: float, sectors: dict[str, str]) -> dict:
-    """Nova's advice on one call: the same risk gate an order passes, plus how far the signal is trusted."""
+# The area of well-known companies, for buys of something the user does not hold yet.
+SECTORS = {**dict.fromkeys(("NVDA", "MSFT", "AVGO", "AAPL", "AMD", "ADBE", "INTC", "ORCL", "CRM", "PLTR", "ASML", "IBM"), "Tech"),
+           **dict.fromkeys(("GOOGL", "GOOG", "META", "NFLX", "DIS"), "Internet"), **dict.fromkeys(("AMZN", "TSLA", "NKE", "MCD", "HD"), "Consumer"),
+           **dict.fromkeys(("COST", "WMT", "KO", "PEP", "PG"), "Staples"), **dict.fromkeys(("LLY", "JNJ", "UNH", "PFE", "MRK", "ABBV"), "Health"),
+           **dict.fromkeys(("JPM", "BAC", "GS", "V", "MA", "BRK.B"), "Financials"), **dict.fromkeys(("XOM", "CVX"), "Energy"),
+           **dict.fromkeys(("BA", "CAT", "GE"), "Industry"), **dict.fromkeys(("VOO", "SPY", "QQQ", "TQQQ", "VTI"), "ETF")}
+
+
+LEVERAGED = {"TQQQ", "SQQQ", "UPRO", "SPXL", "SOXL", "QLD", "SSO"}
+
+
+def one_company(sym: str, sectors: dict[str, str]) -> bool:
+    """Does the per-stock limit describe this holding? Plain index funds already hold many companies. The order gate
+    itself stays stricter and checks every buy, funds included."""
+    return sym in LEVERAGED or (sectors.get(sym) or SECTORS.get(sym)) != "ETF"
+
+
+def by_sector(value: dict[str, float], sectors: dict[str, str]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for sym, v in value.items():
+        area = sectors.get(sym) or SECTORS.get(sym) or "Other"
+        out[area] = out.get(area, 0.0) + v
+    return out
+
+
+def review(call: dict, account: dict, limits: Limits, book: BookState, cash: float, sectors: dict[str, str], freed: BookState | None = None) -> dict:
+    """Nova's advice on one call: the same risk gate an order passes, plus how far the signal is trusted.
+    `freed` is the book after the sales Nova suggests. A buy that only fits once those are done is still a yes,
+    but `checks` always describe the real book, so the order stays blocked until the sales have happened."""
     sym, eq = call["symbol"], book.equity or 1
     held = book.position_value.get(sym, 0.0)
     sign = 1 if call["side"] == "buy" else -1
@@ -59,14 +85,19 @@ def review(call: dict, account: dict, limits: Limits, book: BookState, cash: flo
     else:
         after = held + amount
     w0, w1 = 100 * held / eq, 100 * after / eq
-    sector = sectors.get(sym)
-    sec0 = sum(v for s, v in book.position_value.items() if sector and sectors.get(s) == sector)
+    sector = sectors.get(sym) or SECTORS.get(sym)
+    sec0 = book.sector_value.get(sector, 0.0) if sector else 0.0
     strat = resolve(call["strategy"])
-    checks = [] if settled else check_order(OrderIntent(sym, call["side"], call["qty"], call["entry"], call["stop"]), account, limits, book)
+    intent = OrderIntent(sym, call["side"], call["qty"], call["entry"], call["stop"], sector)
+    checks = [] if settled else check_order(intent, account, limits, book)
     failed = [c for c in checks if not c.ok]
+    still = {c.rule for c in check_order(intent, account, limits, freed) if not c.ok} if failed and freed and sign > 0 else {c.rule for c in failed}
+    wait = bool(failed) and not still  # only the sales stand between this buy and the limits
     points: list[dict] = []
     for c in failed:
-        points.append({"ok": False, "text": FAILED.get(c.rule, c.detail).format(w1=w1, **vars(limits))})
+        if c.rule in still:
+            points.append({"ok": False, "text": FAILED.get(c.rule, c.detail).format(
+                w1=w1, s1=100 * (sec0 + amount) / eq, area=sector or "This area", dd=book.drawdown_pct, **vars(limits))})
     if sign < 0 and held <= 0 and not settled:
         points.append({"ok": False, "text": f"You do not own any {sym} to sell."})
     if strat and strat["trust"] < 2 and not settled:
@@ -89,12 +120,13 @@ def review(call: dict, account: dict, limits: Limits, book: BookState, cash: flo
         points.append({"ok": True, "text": f"Takes {w0:.1f}% out of one stock"})
     else:
         title = "Good fit"
-        why = f"It passes every limit you set. {sym} would be {w1:.1f}% of your money."
+        why = (f"It fits once you make the sales above. {sector or 'This area'} is over your {limits.sector_pct:g}% limit until then." if wait
+               else f"It passes every limit you set. {sym} would be {w1:.1f}% of your money.")
         points.append({"ok": True, "text": f"Under your {lim:g}% limit for one holding"})
         if risk is not None:
             points.append({"ok": True, "text": f"If it fails you lose about ${risk:,.0f}, or {100 * risk / eq:.1f}%"})
     return {
-        "verdict": verdict, "title": title, "why": why, "points": points, "checks": [c.as_dict() for c in checks],
+        "verdict": verdict, "wait": wait and verdict == "do", "title": title, "why": why, "points": points, "checks": [c.as_dict() for c in checks],
         "strategy": {k: strat[k] for k in ("id", "name", "rule", "trust", "win", "avg", "n")} if strat
         else {"id": "other", "name": call["strategy"] or "Nova's own idea", "rule": "", "trust": None, "win": None, "avg": None, "n": None},
         "cash_change": round(-sign * amount, 2), "sector": sector,

@@ -21,9 +21,16 @@ def test_position_cap():
     assert any(x.rule == "position_size" and not x.ok for x in c)
 
 
-def test_risk_per_trade():
+def test_stop_loss_limit():
     c = check_order(OrderIntent("X", "buy", 40, 100, 70), ACCT, Limits(), book())
-    assert any(x.rule == "risk_per_trade" and not x.ok for x in c)
+    assert any(x.rule == "stop_loss" and not x.ok for x in c)
+
+
+def test_sector_cap_counts_what_you_hold_but_not_funds():
+    b = book(sector_value={"Tech": 23_000, "ETF": 60_000})
+    tech = check_order(OrderIntent("X", "buy", 30, 100, 97, "Tech"), ACCT, Limits(), b)
+    assert [x.rule for x in tech if not x.ok] == ["sector_size"]
+    assert passed(check_order(OrderIntent("X", "buy", 30, 100, 97, "ETF"), ACCT, Limits(), b))
 
 
 def test_buy_needs_stop():
@@ -34,8 +41,10 @@ def test_live_account_needs_live_mode():
     assert not passed(check_order(OrderIntent("X", "buy", 1, 100, 97), {**ACCT, "kind": "live"}, Limits(), book()))
 
 
-def test_daily_loss_halt():
-    assert not passed(check_order(OrderIntent("X", "buy", 1, 100, 97), ACCT, Limits(), book(day_pnl=-2500)))
+def test_drawdown_pauses_buys_but_never_sales():
+    b = book(drawdown_pct=26, position_value={"X": 5000})
+    assert not passed(check_order(OrderIntent("X", "buy", 1, 100, 97), ACCT, Limits(), b))
+    assert passed(check_order(OrderIntent("X", "sell", 1, 100, 0), ACCT, Limits(), b))
 
 
 def test_price_sanity():
