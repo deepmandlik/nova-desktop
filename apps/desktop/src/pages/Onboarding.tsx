@@ -4,7 +4,7 @@ import { brainName, BrainPicker } from "../components/BrainPicker";
 import { GoalPicker } from "../components/Goal";
 import { DEFAULT_LIMITS, LimitSliders } from "../components/LimitSliders";
 import { Act, Nova } from "../components/Nova";
-import { Logo, ThemeSwitch } from "../components/ui";
+import { Logo, ThemeButton } from "../components/ui";
 
 type Step = "welcome" | "signin" | "broker" | "brain" | "limits" | "ready";
 const STEPS: [Step, string][] = [["welcome", "Say hello"], ["signin", "Your account"], ["broker", "Your broker"], ["brain", "Connect your AI"], ["limits", "Goal and limits"], ["ready", "Ready"]];
@@ -77,7 +77,7 @@ export function Onboarding({ user, theme, setTheme, onDone }: { user: User | nul
           <li key={k} className={i < idx && !(k === "brain" && !saved) ? "done" : i === idx ? "now" : ""} aria-current={i === idx ? "step" : undefined}><span>{i < idx && !(k === "brain" && !saved) ? "✓" : i + 1}</span>{l}</li>))}</ol>
       </aside>
       <main className="ob-main">
-        <div className="ob-top drag"><ThemeSwitch theme={theme} setTheme={setTheme} /></div>
+        <div className="ob-top drag"><ThemeButton theme={theme} setTheme={setTheme} /></div>
         <div className="ob-scroll" key={step}><div className="ob-body">
           <span className="ob-step">Step {idx + 1} of {STEPS.length}</span>
           {step === "welcome" && <>
@@ -113,7 +113,7 @@ export function Onboarding({ user, theme, setTheme, onDone }: { user: User | nul
           </>}
           {step === "ready" && <>
             {head(`You're all set${me?.name && me.provider !== "local" ? `, ${me.name.split(" ")[0]}` : ""}`, "Here is what Nova will work with. You can change any of it in Settings.")}
-            <div className="ob-box ob-sum gl-rises">{([["Account", me?.provider === "local" ? "On this Mac" : me?.email ?? me?.name ?? "On this Mac"], ["Broker", "Paper trading"], ["AI", saved ? `${brainName(saved, providers.data)} · connected` : null], ["Long-term goal", goal ? usd(goal) : null], ["Maximum per stock", `${lim.position_pct}%`], ["Maximum stop loss", `${lim.stop_pct}%`]] as [string, string | null][]).map(([a, v]) => (
+            <div className="ob-box ob-sum gl-rises">{([["Account", me?.provider === "local" ? "On this Mac" : me?.email ?? me?.name ?? "On this Mac"], ["Broker", "Paper trading"], ["AI", saved ? `${brainName(saved, providers.data)} · connected` : null], ["Long-term goal", goal ? usd(goal) : null], ["Max stock allocation", `${lim.position_pct}%`], ["Max stop loss", `${lim.stop_pct}%`]] as [string, string | null][]).map(([a, v]) => (
               <div key={a}><i className={v ? "ok" : ""} aria-hidden="true">{v ? "✓" : ""}</i><span>{a}</span><b>{v ?? "Not set yet"}</b></div>))}</div>
             <div className="hero" style={{ marginTop: 14, padding: "14px 20px", fontSize: 14, borderRadius: 18 }}>Your first ideas are ready. Nova explains each one, and nothing happens until you approve it.</div>
           </>}

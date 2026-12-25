@@ -15,8 +15,9 @@ export function installDevShim() {
   (window as unknown as { nova: unknown }).nova = {
     api, authConfigured: async () => ({ google: false, apple: false }), signIn: async () => user, localSignIn: () => api("POST", "/v1/auth/user", user),
     emailSignIn: async () => user, emailSignUp: async () => ({ user }), resetPassword: async () => {}, updatePassword: async () => {},
-    onAuthChanged: () => () => {}, signOut: async () => {}, saveKey: (provider: string, key: string) => api("POST", "/v1/brain/key", { provider, key }), dropKey: (provider: string) => api("POST", "/v1/brain/key/forget", { kind: "key", provider }), notify: async () => {}, version: async () => "dev",
+    onAuthChanged: () => () => {}, signOut: async () => {}, saveKey: (provider: string, key: string) => api("POST", "/v1/brain/key", { provider, key }), dropKey: (provider: string) => api("POST", "/v1/brain/key/forget", { kind: "key", provider }), notify: async () => {}, version: async () => "dev", chart: async () => (import.meta.env.VITE_NOVA_CHART as string | undefined) ?? "http://127.0.0.1:47831",
     boot: async () => (fail === "engine" ? { ok: false, error: "Nova engine did not start" } : { ok: true, error: null }),
     retry: async () => ({ ok: true, error: null }), log: async () => "[engine] dev shim: no log", onEngineLost: () => () => {}, dev: true,
+    listen: async () => { throw new Error("Download Nova's voice first. It also lets Nova hear you."); }, stopListening: async () => {}, onHeard: () => () => {},
   };
 }

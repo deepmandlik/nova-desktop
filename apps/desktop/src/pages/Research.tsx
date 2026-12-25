@@ -4,6 +4,7 @@ import { change, CO, coName, EVENTS, inDays, isFund, PRICE } from "../companies"
 import { Stand } from "../components/Nova";
 import { Page } from "../components/Sidebar";
 import { Header, Loading, Seg, Tile } from "../components/ui";
+import { openOnChart } from "./Chart";
 
 // Everything on this page except the user's own holdings is sample data until a research source is connected.
 const MOOD = 62;
@@ -157,7 +158,7 @@ function StockDetail({ symbol, held, total, back, open, go }: { symbol: string; 
     <header className="head drag" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
       <button className="linkbtn nodrag" style={{ alignSelf: "flex-start", padding: 0 }} onClick={back}>← Research</button>
       <div className="row" style={{ gap: 14 }}><Tile symbol={symbol} size={52} /><div style={{ flex: 1 }}><h1 style={{ margin: 0 }}>{name}</h1><span className="mut">{symbol} · {kind}</span></div>
-        <b style={{ fontSize: 24 }}>{price.toFixed(2)}</b><Sample /><button className="btn nodrag" onClick={ask}>Ask Nova</button></div>
+        <b style={{ fontSize: 24 }}>{price.toFixed(2)}</b><Sample /><button className="btn nodrag" onClick={() => { openOnChart(symbol, true); go("chart"); }}>Open live chart</button><button className="btn nodrag" onClick={ask}>Ask Nova</button></div>
     </header>);
   const fund = FUND[symbol];
   if (fund || isFund(symbol, position?.sector)) {

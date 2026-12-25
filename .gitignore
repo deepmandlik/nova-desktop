@@ -18,3 +18,4 @@ engine/dist/
 *.db-shm
 .DS_Store
 dist-electron/
+apps/desktop/build/bin/

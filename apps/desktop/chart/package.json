@@ -1,0 +1,8 @@
+{
+  "name": "nova-chart",
+  "version": "0.1.31",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Nova's chart desk, based on Wickline 0.1.31 (MIT, see LICENSE)"
+}

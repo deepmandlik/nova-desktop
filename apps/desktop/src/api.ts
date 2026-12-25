@@ -17,6 +17,10 @@ declare global {
       dropKey: (provider: string) => Promise<void>;
       notify: (t: string, b: string) => Promise<void>;
       version: () => Promise<string>;
+      chart: () => Promise<string>;
+      listen: (hold?: boolean) => Promise<void>;
+      stopListening: (cancel: boolean) => Promise<void>;
+      onHeard: (cb: (h: { text?: string; done?: boolean; cancelled?: boolean; error?: string }) => void) => () => void;
       boot: () => Promise<{ ok: boolean; error: string | null }>;
       retry: () => Promise<{ ok: boolean; error: string | null }>;
       log: () => Promise<string>;
@@ -93,7 +97,6 @@ export type Plan = Call & { nova: Advice };
 export type Named = { name: string; pct: number };
 export type Plans = { account: Account | null; position_limit: number; sector_limit: number; plans: Plan[]; over_limit: { symbol: string; pct: number }[]; over_after: number;
   before: { position: Named | null; sector: Named | null; cash: number }; after: { position: Named | null; sector: Named | null; cash: number } };
-export type StrategyRow = StrategyInfo & { kind: "rule" | "signal"; trust: number; sample: boolean; signals: number; waiting: number; placed: number; skipped: number };
 
 const VERB = { buy: "Buy", sell: "Sell", trim: "Trim" } as const;
 export const planTitle = (c: Pick<Call, "side" | "symbol">) => `${VERB[c.side]} ${c.symbol}`;
@@ -104,5 +107,3 @@ export const planAction = (c: Pick<Call, "side" | "symbol" | "qty" | "stop">, ve
   if (c.side === "buy") return `Buy ${shares(c.qty)}${c.stop ? `, and leave if it falls below ${usd(c.stop, 2)}` : ""}.`;
   return c.side === "sell" ? `Sell all ${shares(c.qty)}.` : `Sell ${shares(c.qty)} and keep the rest.`;
 };
-/** Strategy colours follow the design: one colour per signal, everywhere. */
-export const STRAT_COLOR: Record<string, string> = { limit: "var(--ink)", core: "var(--c1)", quality: "var(--c2)", breakout: "var(--c3)", drift: "var(--c6)", sector: "var(--c5)", other: "var(--c7)" };

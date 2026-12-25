@@ -24,6 +24,16 @@ export const CO: Record<string, Co> = {
   ADBE: { name: "Adobe", kind: "Software", founded: "1982", home: "San Jose, California", money: "Subscriptions to Photoshop, Acrobat and marketing tools.", rivals: "Canva, Figma, Salesforce" },
   WMT: { name: "Walmart", kind: "Retail", founded: "1962", home: "Bentonville, Arkansas", money: "Groceries and everyday goods at large scale.", rivals: "Amazon, Costco, Target" },
 };
+/** The stock a chart question is about, such as "analyse Titan" or "support for AAPL". Null when it is not about a chart. */
+export function chartStock(q: string): string | null {
+  if (!/\b(analy[sz]e|analysis|technical|charts?|order blocks?|support|resistance)\b/i.test(q) || /\b(my|portfolio|limits?|risk)\b/i.test(q)) return null;
+  const known = Object.keys(CO).find((s) => (s.length > 1 && new RegExp(`\\b${s}\\b`).test(q)) || q.toLowerCase().includes(CO[s].name.toLowerCase()));
+  if (known) return known;
+  const ticker = /\b[A-Z][A-Z&-]{1,11}(?:\.(?:NS|BO))?\b/.exec(q)?.[0];
+  if (ticker) return ticker;
+  const m = /\banaly[sz]e\s+(?:the\s+)?([\w&.' -]+?)(?:\s+(?:stock|share|chart|for me|please))*[?.!]*$/i.exec(q);
+  return m && m[1].split(/\s+/).length <= 3 ? m[1] : null;
+}
 export const coName = (s: string) => CO[s]?.name ?? s;
 export const isFund = (s: string, sector?: string | null) => sector === "ETF" || !!CO[s]?.kind.startsWith("Fund");
 

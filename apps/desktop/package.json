@@ -1,7 +1,7 @@
 {
   "name": "nova-desktop",
   "productName": "Nova",
-  "version": "0.0.10",
+  "version": "0.0.11",
   "description": "Nova — your investing agent",
   "private": true,
   "main": "dist-electron/main.js",
@@ -9,10 +9,11 @@
   "scripts": {
     "dev": "npm run build:main && concurrently -k \"vite\" \"wait-on tcp:5173 && cross-env NOVA_DEV=1 electron .\"",
     "build:main": "tsc -p tsconfig.electron.json && node scripts/oauth-config.cjs",
-    "build": "tsc -p tsconfig.json --noEmit && vite build && npm run build:main",
+    "build": "tsc -p tsconfig.json --noEmit && vite build && npm run build:main && npm run build:listen",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test": "vitest run",
-    "dist": "npm run build && electron-builder --mac --publish never"
+    "dist": "npm run build && electron-builder --mac --publish never",
+    "build:listen": "node scripts/build-listen.cjs"
   },
   "build": {
     "appId": "app.nova.desktop",
@@ -24,6 +25,8 @@
     "files": [
       "dist/**",
       "dist-electron/**",
+      "chart/**",
+      "!chart/test/**",
       "package.json"
     ],
     "extraResources": [
@@ -33,6 +36,10 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "build/bin/nova-listen",
+        "to": "nova-listen"
       }
     ],
     "protocols": [
@@ -62,7 +69,11 @@
       "hardenedRuntime": true,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "notarize": false
+      "notarize": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Nova listens only while the microphone button is on, so you can ask about a chart by voice.",
+        "NSSpeechRecognitionUsageDescription": "Nova turns what you say into words on this Mac. Your voice is not sent anywhere."
+      }
     },
     "dmg": {
       "title": "Nova ${version}"
@@ -78,7 +89,6 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
-    "lightweight-charts": "^5.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

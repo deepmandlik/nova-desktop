@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.0.11 — 2026-12-25
+- Chart rebuilt on Wickline (MIT): live prices for US stocks, ETFs, Indian stocks and crypto, with no key. Yahoo prices can be delayed on some exchanges
+- Up to 8 charts at once, charts in their own windows, replay, heatmap, news, a screener for the US and India, paper trading and a strategy tester
+- Nova analyses the chart: draws order blocks, breaks, gaps, support, resistance and arrows, explains them, and speaks. Your AI adds a second look when it is connected
+- Talk has the same red microphone, listening bar and voice as the chart. Ask out loud and Nova answers out loud, or mute it
+- Say "do the technical analysis of Nvidia" and Nova works on the chart step by step while it talks: averages, trend, support and resistance, heavy volume, order blocks, a likely range, then the buy, sell and stop prices or "wait for a pullback". Pause it, or skip to the end
+- Nova has its own natural voice, ten to choose from, and hears you with a speech model. Both run on this Mac after one download of about 1 GB
+- Pine Script editor (versions 4 to 6) that runs on this Mac
+- Talk and Research can open a stock on the live chart
+- Averages, bands and RSI stay in place when you zoom, also in the % and 100 scales. The price scale glides to its new range
+- New symbol search: logos, two-line results, and filters for stocks, funds, indices, crypto, forex and futures
+- Talk to Nova on the chart with the microphone button. Speech becomes words on this Mac only
+- Full view shows only the charts (Shift F, Esc to leave), and the side panel can be made wider
+- Brighter candles in TradingView's green and red, in every theme but Ink, and one small icon to change the chart type
+- Chart settings redesigned: candles, scales, colours, events, data and Nova MCP in one window. Cancel puts colours back
+- Nova MCP: let an AI app on this Mac read your open charts. Off until you turn it on, and it can not trade or change anything
+- Watchlist redesigned: company logos, one clear header, and a panel with key numbers and performance. Logos in Markets too
+- Earnings, dividends and splits marked along the bottom of the chart. Hover one for the details
+- Drawing tools open when you hover the left toolbar
+- Strategies live on the chart now, in one panel with the tester: 15 ready strategies with their code and a plain explanation, your own, and a builder you talk to. Pick one and its lines and trades show on the chart. The Strategies page is gone
+- Markets lists the 500 largest Indian stocks with live prices and a sector filter. Indian names show without .NS
+- Markets has Indian ETFs and World ETFs by type: indices, sectors, value, growth, momentum, dividends, countries, gold, silver, bonds and more
+- How it works redesigned: a drawing of each strategy with numbered steps, why it can work, its last real trade on your chart, and how often it trades. Nova can explain code you wrote yourself
+- Ideas opens on Nova at work
+- Onboarding: shorter limit names, and one button for light and dark
+- Test one strategy on up to 20 stocks from one account: shared money, a limit on how many to hold, results stock by stock and year by year, and up to 8 of them as charts side by side
+- Pine scripts can use company reports (request.earnings) and dividends
+- The Nova panel shows what Nova can do, and opens panels or runs a named strategy when you ask
+- Strategy tester on one page: numbers, the chart with equity, profit, drawdown and buy and hold, then performance and trades analysis. Opening it brings the trades into view on the chart
+- New listening bar with a red microphone, your voice as moving bars, and your words as they are heard. Hold Space to talk
+- Pull the line above the company panel to make it taller, shorter or closed
+- Chart toolbar in TradingView's order, with over 60 more drawing tools: anchored and fixed range volume profile, pitchforks, Gann, Fibonacci, Elliott waves, patterns, forecast, callouts, icons, an eraser, a ruler, zoom, and a lock for all drawings
+- News has three tabs. News shows good, neutral and bad headlines for each company as bars, and how often Reddit names each one. Economic calendar and Earnings are month pages: importance on every release, logos on every report
+- Paper trading: Nova finds a trade on the open chart with a stop, a target and a size, and places it when you say so. It can also trade your watchlist on its own (off until you turn it on). Practice money only
+- The old chart's saved drawings and alerts are not carried over: they were made on sample prices
+
 ## 0.0.10 — 2026-12-24
 - Ideas replaces Plans: see Nova's helpers at work, a clear list, and a full page for each idea with candles, both sides of the argument, and Approve or Skip
 - Talk redesigned: helpers check your portfolio and limits while you wait, answers come with charts, and past talks are kept on this Mac

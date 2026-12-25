@@ -5,7 +5,7 @@ import { Account, api, Brain as BrainChoice, BrainTest, cap, cleanErr, errCode, 
 import { brainName, BrainPicker } from "../components/BrainPicker";
 import { ModelSelect, Select } from "../components/Select";
 import { ThemeSwitch, Toggle } from "../components/ui";
-import { say, setVoiceOn, voiceOn, voices } from "../voice";
+import { novaVoice, say, setVoiceOn, voiceOn, voices, VoiceStatus, voiceStatus } from "../voice";
 
 const NAV: [string, string, string][] = [
   ["general", "General", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4"],
@@ -104,15 +104,27 @@ function Voice() {
   const [name, setName] = useState(() => localStorage.getItem("voice.name") ?? "");
   const [rate, setRate] = useState(() => localStorage.getItem("voice.rate") ?? "1");
   useEffect(() => { const f = () => setList(voices()); window.speechSynthesis?.addEventListener("voiceschanged", f); return () => window.speechSynthesis?.removeEventListener("voiceschanged", f); }, []);
+  const [st, setSt] = useState<VoiceStatus | null>(null);
+  const [mine, setMine] = useState(novaVoice);
+  const look = () => voiceStatus(true).then((s) => setSt(s && { ...s }));
+  useEffect(() => { look(); }, []);
+  useEffect(() => { if (!st?.busy) return; const t = setInterval(look, 1000); return () => clearInterval(t); }, [st?.busy]);
+  const have = !!st?.voice && st.ears, all = st ? st.got + st.left : 0, mac = !st?.voice || mine === "mac";
+  const size = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
   const cur = list.some((v) => v.voiceURI === name) ? name : list[0]?.voiceURI ?? "";
   return (
     <Group title="Voice">
       <Row t="Voice mode" d="Nova reads its answers aloud in Talk. Long answers are cut short."><Toggle on={on} onChange={(v) => { setOn(v); setVoiceOn(v); }} label="Voice mode" /></Row>
-      <Row t="Nova's voice" d="These voices come with your Mac and work offline.">
+      {st && !have && <Row t="Nova's own voice" d={st.busy ? `Downloading. ${size(st.got)} of ${size(all)}.` : st.error ?? `Sounds natural and hears you in Talk and on the chart. ${size(st.left)}, downloaded once. It runs on this Mac, so your voice never leaves it.`}>
+        <button className="btn primary" onClick={async () => { await api.post(st.busy ? "/v1/voice/stop" : "/v1/voice/download").catch(() => {}); look(); }}>{st.busy ? "Stop" : st.error ? "Try again" : "Download"}</button></Row>}
+      {st?.voice && <Row t="Nova's voice" d="Made on this Mac. Works offline. Voice by Supertone (OpenRAIL-M: not for deceiving people or breaking the law). Listening by NVIDIA Parakeet (CC BY 4.0).">
+        <button className="btn" onClick={() => say("Hey, I'm Nova. Let's look at the chart together, and I'll show you what I see.")}>Play</button>
+        <Select label="Nova's voice" value={mine} onChange={(v) => { setMine(v); localStorage.setItem("voice.nova", v); }} options={[...st.voices.map((v) => ({ value: v.id, label: v.name, note: v.note })), { value: "mac", label: "Mac voice", note: "Comes with macOS" }]} /></Row>}
+      {mac && <Row t={st?.voice ? "Mac voice" : "Nova's voice"} d="These voices come with your Mac and work offline.">
         <button className="btn" disabled={!list.length} onClick={() => say("Hi, I'm Nova. Your portfolio is on track today.")}>Play</button>
-        <Select label="Nova's voice" value={cur} disabled={!list.length} onChange={(v) => { setName(v); localStorage.setItem("voice.name", v); }} options={list.length ? list.map((v) => ({ value: v.voiceURI, label: v.name.replace(/ \(English.*\)$/, ""), note: ACCENT[v.lang] ?? v.lang })) : [{ value: "", label: "No voices found" }]} /></Row>
+        <Select label={st?.voice ? "Mac voice" : "Nova's voice"} value={cur} disabled={!list.length} onChange={(v) => { setName(v); localStorage.setItem("voice.name", v); }} options={list.length ? list.map((v) => ({ value: v.voiceURI, label: v.name.replace(/ \(English.*\)$/, ""), note: ACCENT[v.lang] ?? v.lang })) : [{ value: "", label: "No voices found" }]} /></Row>}
       <Row t="Speed"><Select label="Speed" value={rate} onChange={(v) => { setRate(v); localStorage.setItem("voice.rate", v); }} options={SPEEDS} /></Row>
-      <Row t="Talk to Nova by voice" d="Click the message box in Talk, start Dictation on your Mac, and speak. Turn it on in System Settings, Keyboard."><span className="pill">Mac Dictation</span></Row>
+      <Row t="Talk to Nova by voice" d="Press the red microphone in Talk or on the chart, or hold Space while you speak."><span className="pill">On this Mac</span></Row>
     </Group>
   );
 }

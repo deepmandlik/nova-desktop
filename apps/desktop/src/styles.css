@@ -43,6 +43,10 @@ input, select, textarea { font: inherit; color: var(--ink); }
 .topbar .mode { height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 10px; background: var(--accent-soft); color: var(--link); font-weight: 600; font-size: 13px; margin-right: 6px; }
 .topbar .mode i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .shell { display: flex; min-height: 0; }
+/* Full view: only the charts. The strip keeps the window movable beside the Mac's window buttons. */
+.app.full { grid-template-rows: 1fr; } .app.full > .topbar, .app.full .side { display: none; }
+.app.full .main { margin: 0; border: 0; border-radius: 0; }
+.fullgrip { position: fixed; left: 0; top: 0; width: 80px; height: 48px; z-index: 5; }
 
 /* ---------- sidebar ---------- */
 .side { width: 244px; flex-shrink: 0; display: flex; flex-direction: column; padding: 4px 12px 14px; transition: width .18s ease; overflow: hidden; }
@@ -400,14 +404,12 @@ button.tv-row:hover { background: var(--hover); }
 /* ---------- plans check, strategies, chart (Wickline layout) ---------- */
 .checkup { margin: 0 4px 14px; padding: 12px 14px 14px; border-radius: 14px; background: var(--card2); font-size: 13px; } .checkup > b { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; } .checkup p { margin: 5px 0 9px; line-height: 1.45; color: var(--mut); font-size: 12.5px; }
 .checkup div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-variant-numeric: tabular-nums; color: var(--mut); } .checkup strong { color: var(--ink); font-weight: 600; }
-.mark { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; flex-shrink: 0; } .mark svg { width: 21px; height: 21px; } .strat-head h1 { margin: 0; } .strat-head .mark { width: 52px; height: 52px; border-radius: 16px; } .strat-head .mark svg { width: 26px; height: 26px; }
 .strat { text-align: left; } .strat:hover { border-color: var(--line2); } .strat > b { margin-top: 16px; font-size: 17px; font-weight: 600; letter-spacing: -.2px; } .strat p { margin: 5px 0 18px; font-size: 14px; line-height: 1.5; color: var(--mut); min-height: 42px; }
 .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .nums small { display: block; font-size: 12px; color: var(--mut); } .nums strong { display: block; margin-top: 2px; font-size: 15.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .strat .nums { padding-top: 14px; border-top: 1px solid var(--line); margin-top: auto; } .strat .more { display: flex; align-items: center; gap: 4px; margin-top: 16px; font-size: 13.5px; font-weight: 600; color: var(--link); } .strat .more svg { width: 15px; height: 15px; }
 .steps { list-style: none; margin: 8px 0 0; padding: 0; counter-reset: s; } .steps li { position: relative; counter-increment: s; padding: 0 0 22px 50px; } .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--chip); font-weight: 600; font-size: 14px; }
 .steps li:not(:last-child)::after { content: ""; position: absolute; left: 15.5px; top: 38px; bottom: 6px; width: 1px; background: var(--line2); } .steps li:last-child { padding-bottom: 0; } .steps b { font-size: 15px; font-weight: 600; } .steps p { margin: 3px 0 0; font-size: 14px; line-height: 1.55; color: var(--mut); }
 .helps { display: flex; align-items: baseline; gap: 12px; padding: 7px 0; } .helps p { margin: 0; font-size: 13.5px; line-height: 1.5; } .helps .pill { flex-shrink: 0; min-width: 26px; text-align: center; }
-.yrs { margin-top: 12px; } .yrs > div { display: grid; grid-template-columns: 42px 1fr; column-gap: 10px; row-gap: 3px; padding: 6px 0; font-size: 12.5px; font-variant-numeric: tabular-nums; align-items: center; } .yrs > div > .mut { grid-row: span 2; } .yr { display: flex; align-items: center; gap: 8px; padding-right: 56px; } .yr i { height: 9px; border-radius: 5px; } .yr b { font-weight: 500; font-size: 12px; margin-right: -56px; }
 :root { --cu: #147A50; --candle-up: #1E9E6A; --candle-down: #D9384A; } [data-theme="dark"] { --cu: #35B887; --candle-up: #35B887; --candle-down: #EF5663; }
 .tv { background: var(--card); } .tv-top { gap: 2px; border-bottom: 1px solid var(--line); } .tv-body { gap: 0; padding: 0; } .tv-sym { background: transparent; } .tv-sym:hover { background: var(--hover); } .tv-sym svg { width: 14px; height: 14px; color: var(--mut); }
 .tv-btn { gap: 7px; font-weight: 500; white-space: nowrap; } .tv-btn svg { width: 18px; height: 18px; } .tv-btn.on { background: var(--accent-soft); color: var(--link); font-weight: 600; } .tv-btn .n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
@@ -565,3 +567,14 @@ table.rivals td { padding: 10px 12px; } table.rivals th { padding: 6px 12px 10px
 .v2card { transition: transform .2s ease, box-shadow .2s ease; } .page .v2card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(0,0,0,.09); } .bar > i { transform-origin: 0 50%; animation: barGrow .9s cubic-bezier(.2,.8,.3,1) .35s backwards; } @keyframes barGrow { from { transform: scaleX(.3); } }
 @media (max-width: 1180px) { .stand { display: none; } }
 @media (prefers-reduced-motion: reduce) { .page > *, .bar > i { animation: none; } .page .v2card:hover { transform: none; } }
+
+/* ---------- chart desk (apps/desktop/chart, shown in a frame) ---------- */
+.chartframe { flex: 1; width: 100%; min-height: 0; border: 0; display: block; background: var(--bg); }
+/* Talking to Nova: the same red microphone and listening bar as on the chart */
+.mic, .tbar .mic { --rec: #F04E47; flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--rec); color: #fff; box-shadow: none; } .mic:hover:not(:disabled) { background: #DD3F39; } .mic:disabled { opacity: .45; }
+.mic.big { width: 46px; height: 46px; margin: 6px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--rec) 28%, transparent); animation: mic-ring 1.8s ease-in-out infinite; } .mic.big svg { width: 22px; height: 22px; } @keyframes mic-ring { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--rec) 16%, transparent); } }
+.micbar { display: flex; align-items: center; gap: 10px 18px; padding: 14px 18px 14px 14px; border: 1px solid var(--line); border-radius: 24px; background: var(--card); text-align: left; } .micmid { flex: 1; min-width: 0; } .wave { display: flex; align-items: center; gap: 3px; height: 34px; } .wave i { flex: 1 1 0; max-width: 5px; height: 100%; border-radius: 3px; background: #3B82F6; opacity: .3; transition: transform .09s linear; } .wave i.on { opacity: 1; }
+.micbar p { margin: 6px 0 0; color: var(--mut); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; } .micbar p.said { color: var(--ink); } .micside { flex: none; display: flex; flex-direction: column; gap: 2px; text-align: right; color: var(--mut); font-size: 12px; } .micside b { color: color-mix(in srgb, #F04E47 72%, var(--ink)); font-size: 13px; font-variant-numeric: tabular-nums; }
+.voffer { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; padding: 12px 14px 12px 20px; border-radius: 18px; border: 1px solid var(--line); background: var(--card); text-align: left; } .voffer span { flex: 1; } .voffer b { display: block; font-size: 14.5px; font-weight: 600; } .voffer small { color: var(--mut); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .mic.big { animation: none; } .wave i { transition: none; } }
+.tbar .mic { width: 48px; height: 48px; }

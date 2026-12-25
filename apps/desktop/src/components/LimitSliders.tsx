@@ -3,10 +3,10 @@ import { Limits } from "../api";
 
 export const DEFAULT_LIMITS: Limits = { position_pct: 5, sector_pct: 25, stop_pct: 10, dd_halt_pct: 25 };
 const ROWS: [keyof Limits, string, string, number, number, number][] = [
-  ["position_pct", "Maximum allocation per stock", "The most you put in one company", 1, 50, 1],
-  ["sector_pct", "Maximum allocation per sector", "The most you put in one area, like tech", 5, 100, 5],
-  ["stop_pct", "Maximum stop loss per trade", "Nova plans your exit before you lose more", 5, 30, 1],
-  ["dd_halt_pct", "Maximum drawdown", "Nova pauses if you fall this far from your peak", 5, 50, 1],
+  ["position_pct", "Max stock allocation", "The most you put in one company", 1, 50, 1],
+  ["sector_pct", "Max sector allocation", "The most you put in one area, like tech", 5, 100, 5],
+  ["stop_pct", "Max stop loss", "Nova plans your exit before you lose more", 5, 30, 1],
+  ["dd_halt_pct", "Max drawdown", "Nova pauses if you fall this far from your peak", 5, 50, 1],
 ];
 
 /** The four safety limits, the same in onboarding and Settings. */

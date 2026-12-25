@@ -2,13 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, ipcMain, Notification, shell } from "electron";
 import { emailSignIn, emailSignUp, handleCallback, localUser, resetPassword, signIn, signOut, updatePassword } from "./auth";
+import { chartUrl } from "./chart";
 import { Engine, startEngine } from "./engine";
 import { dropKey, readKeys, saveKey } from "./keys";
+import { listen, stopListening } from "./listen";
 
 let engine: Engine | null = null;
 let win: BrowserWindow | null = null;
 let bootError: string | null = null;
 let quitting = false;
+let chartAt: string | null = null;
 const engineLog: string[] = [];
 
 /** Starts the engine; on failure keeps the reason so the UI can show the error screen instead of a blank window. */
@@ -60,16 +63,29 @@ async function api(method: string, route: string, body?: unknown) {
   return data;
 }
 
+/** Only the chart may open its own windows. Any other link goes to the user's browser. */
+function guard(w: BrowserWindow) {
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (chartAt && url.startsWith(`${chartAt}/?popout=1`)) return { action: "allow", overrideBrowserWindowOptions: { width: 1100, height: 720, titleBarStyle: "default", backgroundColor: "#141414", webPreferences: { preload: undefined, contextIsolation: true, sandbox: true } } };
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 720, titleBarStyle: "hiddenInset", backgroundColor: "#FBFAF8",
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, additionalArguments: process.env.NOVA_DEV ? ["--nova-dev"] : [] },
   });
-  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
+  guard(win);
+  // A chart moved to its own window follows the same rule.
+  win.webContents.on("did-create-window", (w) => guard(w));
   if (process.env.NOVA_DEV) win.loadURL("http://localhost:5173");
   else win.loadFile(path.join(__dirname, "../dist/index.html"));
 }
 
+// The chart runs in a frame and in its own windows. Both must see the same saved charts, scripts and alerts.
+app.commandLine.appendSwitch("disable-features", "ThirdPartyStoragePartitioning");
 if (!app.requestSingleInstanceLock()) app.quit();
 if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient("nova", process.execPath, [path.resolve(process.argv[1])]);
 else app.setAsDefaultProtocolClient("nova");
@@ -112,9 +128,12 @@ app.whenReady().then(async () => {
   ipcMain.handle("auth:local", () => api("POST", "/v1/auth/user", localUser()));
   ipcMain.handle("auth:signout", () => signOut());
   ipcMain.handle("notify", (_e, title: string, body: string) => new Notification({ title, body }).show());
+  ipcMain.handle("chart:url", async () => (chartAt = await chartUrl()));
+  ipcMain.handle("voice:listen", (e, hold) => listen((h) => { if (!e.sender.isDestroyed()) e.sender.send("voice:heard", h); }, hold === true));
+  ipcMain.handle("voice:stop", (_e, cancel: boolean) => stopListening(!!cancel));
   ipcMain.handle("app:version", () => app.getVersion());
   createWindow();
 });
 
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", () => { quitting = true; engine?.proc.kill(); });
+app.on("before-quit", () => { quitting = true; stopListening(true); engine?.proc.kill(); });

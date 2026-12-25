@@ -40,6 +40,14 @@ export function Loading() {
 }
 
 /** Light / dark switch, used in onboarding and Settings. */
+/** One press between light and dark: the header button, also in onboarding. */
+export function ThemeButton({ theme, setTheme }: { theme: string; setTheme: (t: string) => void }) {
+  const to = theme === "dark" ? "light" : "dark";
+  return <button type="button" className="ib nodrag" onClick={() => setTheme(to)} aria-label={`Switch to ${to} mode`} title={`Switch to ${to} mode`}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={theme === "dark" ? "M12 3v2M12 19v2M5 5l1.5 1.5M17.5 17.5L19 19M3 12h2M19 12h2M5 19l1.5-1.5M17.5 6.5L19 5M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" : "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"} /></svg></button>;
+}
+
 export function ThemeSwitch({ theme, setTheme }: { theme: string; setTheme: (t: string) => void }) {
   const looks: [string, string, string][] = [["light", "Light", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"], ["dark", "Dark", "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"]];
   return <div className="themesw nodrag" role="group" aria-label="Appearance">{looks.map(([k, l, d]) => (
