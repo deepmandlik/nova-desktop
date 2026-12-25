@@ -15,11 +15,11 @@ Compared on 24 Dec 2026 with the live canvas (version 1798112486-005b). Skipped:
 | Home | Compare again | Yes | Yes. Nova stands on the card edge, clear of the Book value chart |
 | Talk 1 to 3 | Questions, helpers at work, answer with sources | Yes | Yes |
 | Portfolio: Overview, Holdings, Performance, Cash flow, Trades | Compare again | Yes | Yes. Funds no longer flagged by the one-stock limit; chart money labels fixed |
-| Chart, full view | Nova at the top, one price | Yes | Yes. Sample bars |
+| Chart | New chart desk: Nova panel, settings window, watchlist with logos and details, earnings and dividend marks, multi-chart, screener, tester, Pine editor, Strategies panel (ready ones, your own, build by talking, results here or on many stocks), listening bar, TradingView toolbar, News with month calendars, Nova's paper trading | Yes | Yes. Live prices. Not on the canvas yet |
 | Ideas 1 and 2 | Nova at work, ready | Yes | Yes |
 | Ideas 3 | Full-width list | Yes | Yes |
 | Ideas 4 | Long idea page, candles, debate, analysts, confetti | Yes | Yes |
-| Strategies, Strategy detail | Compare again | Yes | Yes |
+| Strategies, Strategy detail | Moved into the chart desk (Strategies panel) | Removed | Yes |
 | Research | Mood, all companies as one list | Yes | Yes. Sample |
 | Stock detail | Compare again | Yes | Yes. Sample |
 | Settings, nine tabs | AI choices, four limits, goal picker | Yes | Yes |

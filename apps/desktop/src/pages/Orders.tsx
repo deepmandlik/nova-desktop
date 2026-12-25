@@ -17,11 +17,11 @@ const Icon = ({ d, s = 18 }: { d: string; s?: number }) => <svg width={s} height
 const Back = ({ label, onClick }: { label: string; onClick: () => void }) => <button className="iback" aria-label={label} title={label} onClick={onClick}><Icon d="M19 12H5M11 6l-6 6 6 6" /></button>;
 const Dots = ({ v }: { v: View[] }) => <span className="vdots" aria-hidden="true">{v.map((x) => <i key={x.who} className={x.v > 0 ? "up" : x.v < 0 ? "no" : ""} />)}</span>;
 
-/** Ideas: what Nova did, the list to decide on, and one page per idea. Approving always needs one more confirm. */
-export function Orders({ go, onChange }: { go: (p: Page) => void; onChange: () => void }) {
+/** Ideas: opens on what Nova did, then the list to decide on, and one page per idea. Approving always needs one more confirm. */
+export function Orders({ go, onChange, start = "work" }: { go: (p: Page) => void; onChange: () => void; start?: "work" | "list" }) {
   const data = useData<Plans>("/v1/plans");
   const pos = useData<Position[]>("/v1/positions");
-  const [view, setView] = useState<"work" | "list" | "idea">("list");
+  const [view, setView] = useState<"work" | "list" | "idea">(start);
   const [tab, setTab] = useState<Tab>("waiting");
   const [sel, setSel] = useState<string | null>(null);
   const [draft, setDraft] = useState<Order | null>(null);

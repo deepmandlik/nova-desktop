@@ -5,6 +5,7 @@ import { Boundary, ErrorScreen } from "./components/ErrorScreen";
 import { Bell } from "./components/Bell";
 import { Nova } from "./components/Nova";
 import { I, Page, Sidebar } from "./components/Sidebar";
+import { ThemeButton } from "./components/ui";
 import { ChartPage } from "./pages/Chart";
 import { Home } from "./pages/Home";
 import { Onboarding } from "./pages/Onboarding";
@@ -12,7 +13,6 @@ import { Orders } from "./pages/Orders";
 import { Portfolio } from "./pages/Portfolio";
 import { Research } from "./pages/Research";
 import { Settings } from "./pages/Settings";
-import { Strategies } from "./pages/Strategies";
 import { Talk } from "./pages/Talk";
 
 export default function App() {
@@ -20,7 +20,9 @@ export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [userErr, setUserErr] = useState<string | null>(null);
   const [page, setPage] = useState<Page>("home");
+  const [ideas, setIdeas] = useState<{ n: number; start: "work" | "list" }>({ n: 0, start: "work" });
   const [settings, setSettings] = useState<string | null>(null);
+  const [full, setFull] = useState(false);
   const [bell, setBell] = useState(false);
   const [waiting, setWaiting] = useState(0);
   const [onboarded, setOnboarded] = useState(() => localStorage.getItem("onboarded") === "1");
@@ -66,20 +68,21 @@ export default function App() {
   if (!user || !onboarded)
     return <Onboarding user={user} theme={theme} setTheme={setTheme} onDone={(u) => { localStorage.setItem("onboarded", "1"); setOnboarded(true); setUser(u); }} />;
 
+  // The sidebar opens Ideas on "Nova at work" every time. "Review" on Home goes straight to the ideas.
+  const goTo = (start: "work" | "list") => (p: Page) => { if (p === "orders") setIdeas((x) => ({ n: x.n + 1, start })); setPage(p); };
   const pages: Record<Page, React.ReactElement> = {
-    home: <Home go={setPage} name={user.name} />, talk: <Talk go={setPage} />, portfolio: <Portfolio />, chart: <ChartPage />,
-    orders: <Orders go={setPage} onChange={() => setTick((t) => t + 1)} />, strategies: <Strategies go={setPage} />, research: <Research go={setPage} />,
+    home: <Home go={goTo("list")} name={user.name} />, talk: <Talk go={setPage} />, portfolio: <Portfolio />, chart: <ChartPage theme={theme} setFull={setFull} />,
+    orders: <Orders key={ideas.n} start={ideas.start} go={setPage} onChange={() => setTick((t) => t + 1)} />, research: <Research go={setPage} />,
   };
   const initials = (user.name || user.email || "N").split(/[\s@]/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join("");
   return (
-    <div className="app">
+    <div className={full && page === "chart" ? "app full" : "app"}>
+      {full && page === "chart" && <div className="fullgrip drag" />}
       <header className="topbar drag">
         <button className="ib" onClick={() => setMini(!mini)} aria-label={mini ? "Show sidebar" : "Hide sidebar"} title="Toggle sidebar (⌘\)">{I("M4 5h16v14H4zM9 5v14")}</button>
         <span className="sp" />{page === "chart" && !settings && <span className="topnova" aria-hidden="true"><Nova act="look" size={47} /></span>}
         <span className="mode" title="Orders go to the paper account"><i />Paper trading</span>
-        <button className="ib" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Switch theme" title="Switch theme">
-          {theme === "dark" ? I("M12 3v2M12 19v2M5 5l1.5 1.5M17.5 17.5L19 19M3 12h2M19 12h2M5 19l1.5-1.5M17.5 6.5L19 5M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z") : I("M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z")}
-        </button>
+        <ThemeButton theme={theme} setTheme={setTheme} />
         <button className="ib" style={{ position: "relative" }} onClick={() => setBell(!bell)} aria-expanded={bell} data-bell aria-label={`Notifications, ${unread} unread`} title="Notifications">
           {I("M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 21h4")}
           {unread > 0 && <span style={{ position: "absolute", top: 6, right: 7, width: 8, height: 8, borderRadius: "50%", background: "var(--down)", border: "2px solid var(--frame)" }} />}
@@ -89,7 +92,7 @@ export default function App() {
         </button>
       </header>
       <div className="shell">
-        <Sidebar page={page} go={setPage} waiting={waiting} mini={mini} openSettings={(t) => setSettings(t ?? "general")} />
+        <Sidebar page={page} go={goTo("work")} waiting={waiting} mini={mini} openSettings={(t) => setSettings(t ?? "general")} />
         <main className="main">
           {!online && <div className="banner warn" role="status">You're offline. Prices and Nova's answers won't update until you're back online. Your portfolio is still here.</div>}
           <Boundary resetKey={page}>{pages[page]}</Boundary>

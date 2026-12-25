@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
 import secrets
 import time
 from dataclasses import asdict
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from . import __version__, brain, claude_code, connections, providers
 from .db import DB
+from .models import Models
 from .risk import Limits
 from .seed import seed
 from .service import BENCH, Service
+from .voice import VOICES, Voice
 
 
 class CallIn(BaseModel):
@@ -80,6 +85,16 @@ class SearchIn(BaseModel):
 
 class ConsentIn(BaseModel):
     scopes: list[str]
+
+
+class SayIn(BaseModel):
+    text: str = Field(max_length=1200)
+    voice: str = "F2"
+    speed: float = 1.0
+
+
+class HearIn(BaseModel):
+    pcm: str = Field(max_length=6_000_000)  # base64, 16 kHz, 16 bit
 
 
 # What Claude Code may do through Nova's MCP token: read, and propose a call. Nothing that places, cancels or changes limits.
@@ -461,5 +476,46 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
     @app.get("/v1/audit", dependencies=deps)
     def audit():
         return db.q("SELECT * FROM audit_log ORDER BY id DESC LIMIT 200")
+
+    # ---- Nova's voice and ears, both on this Mac --------------------------------------
+    store = Models(Path(os.environ.get("NOVA_MODELS") or Path(db.path).absolute().parent / "models"))
+    voice = Voice(store)
+    app.state.models, app.state.voice = store, voice
+
+    def need(pack: str):
+        if not store.ready(pack):
+            raise HTTPException(409, {"code": "not_downloaded", "message": "Download Nova's voice first. It is in Settings, under AI and voice."})
+
+    @app.get("/v1/voice", dependencies=deps)
+    def voice_status():
+        return {**store.status(), "voices": VOICES}
+
+    @app.post("/v1/voice/download", dependencies=deps)
+    def voice_download():
+        return store.start()
+
+    @app.post("/v1/voice/stop", dependencies=deps)
+    def voice_stop():
+        return store.stop()
+
+    @app.post("/v1/voice/say", dependencies=deps)
+    def voice_say(s: SayIn):
+        need("voice")
+        return {"wav": base64.b64encode(voice.say(s.text, s.voice, s.speed)).decode()}
+
+    @app.post("/v1/voice/warm", dependencies=deps)
+    def voice_warm():
+        need("ears")
+        voice.warm()
+        return {"ok": True}
+
+    @app.post("/v1/voice/hear", dependencies=deps)
+    def voice_hear(h: HearIn):
+        need("ears")
+        try:
+            pcm = base64.b64decode(h.pcm, validate=True)
+        except binascii.Error as e:
+            raise HTTPException(400, "bad audio") from e
+        return {"text": voice.hear(pcm)}
 
     return app

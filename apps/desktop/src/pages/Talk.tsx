@@ -1,11 +1,13 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, errCode, Plans, Position, usd, useData } from "../api";
-import { coName } from "../companies";
+import { chartStock, coName } from "../companies";
 import { Nova } from "../components/Nova";
 import { Rich } from "../components/Rich";
+import { MicButton, Speaker, useMic, VoiceOffer } from "../components/Mic";
 import { ModelSelect, savedModel } from "../components/Select";
 import { Page } from "../components/Sidebar";
-import { hush, say, setVoiceOn, voiceOn } from "../voice";
+import { hush, say, voiceOn } from "../voice";
+import { openOnChart } from "./Chart";
 
 type Talked = { q: string; answer: string; looked: string[]; at: number };
 type Finding = { t: string; src: string };
@@ -39,7 +41,6 @@ export function Talk({ go }: { go: (p: Page) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<Talked[] | null>(null);
-  const [voice, setVoice] = useState(false);
   const [model, setModel] = useState(savedModel);
   const input = useRef<HTMLInputElement>(null), run = useRef(0);
   const working = !!q && !done && !err;
@@ -50,9 +51,12 @@ export function Talk({ go }: { go: (p: Page) => void }) {
   async function ask(question: string) {
     question = question.trim();
     if (!question || working) return;
+    // "Do the technical analysis of Nvidia" is work on a chart, so Nova goes there and does it.
+    const chart = /\b(technical|charts?|support|resistance|order blocks?)\b/i.test(question) && chartStock(question);
+    if (chart) { hush(); openOnChart(chart, true); go("chart"); return; }
     hush();
     const me = ++run.current, id = crypto.randomUUID(), before = done;
-    setQ(question); setText(""); setDone(null); setErr(null); setLooked([]); setOpen(false); setList(null); setVoice(false);
+    setQ(question); setText(""); setDone(null); setErr(null); setLooked([]); setOpen(false); setList(null);
     const timer = setInterval(() => { api.get<{ looked: string[] }>(`/v1/brain/ask/${id}`).then((r) => { if (run.current === me) setLooked((l) => (r.looked.length > l.length ? r.looked : l)); }).catch(() => {}); }, 900);
     const prompt = before ? `Earlier I asked: ${before.q}\nYou answered: ${before.answer.slice(0, 1500)}\n\nNow I ask: ${question}` : question;
     try {
@@ -66,7 +70,7 @@ export function Talk({ go }: { go: (p: Page) => void }) {
   }
   const reset = () => { run.current++; hush(); setQ(""); setDone(null); setErr(null); setLooked([]); setOpen(false); setList(null); setTimeout(() => input.current?.focus()); };
   const show = (t: Talked) => { run.current++; setQ(t.q); setDone(t); setErr(null); setLooked(t.looked); setOpen(false); setList(null); };
-  const speak = () => { setVoiceOn(true); setVoice(true); input.current?.focus(); };
+  const mic = useMic({ said: ask, off: working });
   const submit = (e: FormEvent) => { e.preventDefault(); ask(text); };
 
   const big = [...(pos.data ?? [])].sort((a, b) => b.value - a.value)[0], over = plans.data?.over_limit ?? [], lim = plans.data?.position_limit;
@@ -78,12 +82,12 @@ export function Talk({ go }: { go: (p: Page) => void }) {
   ];
   const now = working ? HELPERS.findIndex((h) => h.keys.length > 0 && !used(h, looked)) : -1;
   const state = HELPERS.map((h, i) => (used(h, looked) ? "done" : i === now ? "now" : ""));
-  const a = done && shape(done.answer);
+  const a = done && shape(done.answer), stock = done && chartStock(done.q);
 
   return (
     <div className="page talk">
       <div className="ihead"><h1>Talk to Nova</h1><span className="pill warn">Sample data</span>
-        {q && <button className="btn" onClick={reset}>New question</button>}<button className="btn" aria-expanded={!!list} onClick={() => setList(list ? null : past())}>Past talks</button></div>
+        {q && <button className="btn" onClick={reset}>New question</button>}<Speaker /><button className="btn" aria-expanded={!!list} onClick={() => setList(list ? null : past())}>Past talks</button></div>
       <section className="tnova" aria-label="Nova and the helpers"><Nova key={working ? "w" : done ? "d" : "i"} act={working ? "think" : done ? "point" : "look"} size={164} />
         <div>{HELPERS.map((h, i) => <button key={h.n} className={state[i]} title={h.n} aria-label={h.n} disabled={!done} onClick={() => setOpen(true)}><I d={h.d} /></button>)}</div></section>
 
@@ -96,11 +100,11 @@ export function Talk({ go }: { go: (p: Page) => void }) {
         : err ? <section className="v2card tans" role="alert"><small>You asked: {q}</small><h2>I could not answer that</h2><p>{err}</p><div className="tact"><button className="btn primary" onClick={() => ask(q)}>Try again</button><span className="mut">Your AI is set up in Settings, under AI and voice.</span></div></section>
         : a && <section className="v2card tans gl-rises" aria-live="polite"><small>You asked: {q}</small>{a.h && <h2>{a.h}</h2>}{a.p && <p>{a.p}</p>}
           {open ? <div className="tfound">{HELPERS.map((h, i) => <div key={h.n} className={state[i]}><i><I d={h.d} s={17} /></i><span><b>{state[i] || !h.keys.length ? found[i].t : "Not needed for this answer"}</b><small>{state[i] || !h.keys.length ? found[i].src : h.n}</small></span></div>)}</div> : a.rest && <Rich text={a.rest} />}
-          <div className="tact"><button className="btn primary gl" onClick={() => go("orders")}>See my ideas</button><button className="btn" onClick={() => go("portfolio")}>Show my portfolio</button><span className="mut">Nova only suggests. You place every order.</span><button className="btn soft" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Back to the answer" : "What my helpers found"}</button></div></section>}
+          <div className="tact">{stock && <button className="btn" onClick={() => { openOnChart(stock, true); go("chart"); }}>Draw it on the chart</button>}<button className="btn primary gl" onClick={() => go("orders")}>See my ideas</button><button className="btn" onClick={() => go("portfolio")}>Show my portfolio</button><span className="mut">Nova only suggests. You place every order.</span><button className="btn soft" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Back to the answer" : "What my helpers found"}</button></div></section>}
 
-      <div className="tfoot">{voice && <p role="status">Press the microphone key on your Mac keyboard and speak. Nova reads the answer out loud.</p>}
-        <form className="tbar" onSubmit={submit}><input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder={q ? "Ask a follow-up" : "Ask me anything about your money"} aria-label="Ask Nova" />
+      <div className="tfoot"><VoiceOffer />{mic.note && <p role="alert">{mic.note}</p>}
+        {mic.bar ?? <form className="tbar" onSubmit={submit}><input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder={q ? "Ask a follow-up" : "Ask me anything about your money"} aria-label="Ask Nova" />
           <ModelSelect small value={model} onChange={setModel} />
-          {text.trim() ? <button className="gl" disabled={working}>Ask</button> : <button type="button" className="gl" onClick={speak} disabled={working}><I d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />Talk</button>}</form></div>
+          {text.trim() ? <button className="gl" disabled={working}>Ask</button> : <MicButton onClick={() => mic.start()} disabled={working} />}</form>}</div>
     </div>);
 }
