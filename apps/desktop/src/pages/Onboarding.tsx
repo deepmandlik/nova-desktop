@@ -17,8 +17,8 @@ const big = (bg: string, fg: string, border = "transparent"): React.CSSPropertie
 const FEATS: [string, string, string, string][] = [["acc", "M4 6h16M4 12h16M4 18h10", "Reads your portfolio every evening", "A short briefing with what changed and why it matters."],
   ["up", "M3 17l6-6 4 4 8-8M15 7h6v6", "Does the chart work for you", "Trend, zones and news, explained in plain words."],
   ["warn", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", "Never trades without your click", "Nova suggests. Only you can approve."]];
-const BROKERS: [string, string, string][] = [["PAPER", "Paper trading", "Practise with a sample portfolio of pretend money. Recommended to start."], ["IBKR", "Interactive Brokers", "US stocks and funds. You can connect it later in Settings."],
-  ["ALP", "Alpaca", "US stocks with a simple API key. Coming later."], ["IND", "INDmoney", "Look only. You can connect it later in Settings."]];
+const BROKERS: [string, string][] = [["Paper trading", "Practise with a sample portfolio of pretend money. Recommended to start."], ["Interactive Brokers", "US stocks and funds. You can connect it later in Settings."],
+  ["Zerodha", "Indian stocks and funds. You can connect it later in Settings."], ["INDmoney", "US and Indian stocks. You can connect it later in Settings."]];
 
 export function Onboarding({ user, theme, setTheme, onDone }: { user: User | null; theme: string; setTheme: (t: string) => void; onDone: (u: User) => void }) {
   const [step, setStep] = useState<Step>(user ? "broker" : "welcome");
@@ -99,8 +99,8 @@ export function Onboarding({ user, theme, setTheme, onDone }: { user: User | nul
           </>}
           {step === "broker" && <>
             {head("Where do you invest?", "Start with paper money. You can connect a real broker any time in Settings.")}
-            <div className="ob-brokers">{BROKERS.map(([m, n, t], i) => (
-              <div key={n} className={"ob-broker" + (i === 0 ? " on" : "")}><span className="row" style={{ gap: 10 }}><i>{m}</i><b>{n}</b><span className={"pill " + (i === 0 ? "up" : "")}>{i === 0 ? "Ready" : "Later"}</span></span><p>{t}</p></div>))}</div>
+            <div className="ob-brokers">{BROKERS.map(([n, t], i) => (
+              <div key={n} className={"ob-broker" + (i === 0 ? " on" : "")}><span className="row" style={{ gap: 10 }}><b>{n}</b><span className={"pill " + (i === 0 ? "up" : "")}>{i === 0 ? "Ready" : "Later"}</span></span><p>{t}</p></div>))}</div>
           </>}
           {step === "brain" && <>
             {head("Connect your AI", "Pick the AI Nova thinks with. You can change it later in Settings.")}

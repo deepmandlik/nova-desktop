@@ -24,7 +24,7 @@ export const TOOLS = {
   hline: { label: t('draw.tool.hline'), points: 1, color: '#FF9800' },
   hray: { label: t('draw.tool.hray'), points: 1, color: '#FF9800' },
   vline: { label: t('draw.tool.vline'), points: 1, color: '#8E8A82' },
-  rect: { label: t('draw.tool.rect'), points: 2, color: '#9C27B0' },
+  rect: { label: t('draw.tool.rect'), points: 2, color: '#2F80ED' },
   channel: { label: t('draw.tool.channel'), points: 3, color: '#4FA3F7' },
   text: { label: t('draw.tool.text'), points: 1, color: '#D9D5CD' },
   priceNote: { label: t('draw.tool.priceNote'), points: 2, color: '#D9D5CD' },
@@ -206,6 +206,7 @@ export class DrawingLayer {
     this.styleFor = styleFor; // tool -> the look its new drawings start with (a saved default, templates.js), or null
     this.theme = theme || { bg: '#0F1012', text: '#D9D5CD' };
     this.items = [];
+    this.sketch = new Map(); // drawing id -> how it looks while Nova draws it, null: not yet
     this.pending = null;
     this.selectedId = null;
     this.tool = 'cursor';
@@ -579,7 +580,15 @@ export class DrawingLayer {
   }
 
   /** The drawings on screen: all of them, or none while they are hidden. */
-  get shown() { return this.hidden ? [] : this.items; }
+  get shown() {
+    if (this.hidden) return [];
+    // Nova's marks were worked out on one timeframe, so they stay off the others.
+    const all = this.items.some((d) => d.nova && d.on) ? this.items.filter((d) => !d.nova || !d.on || d.on === this.timeframe?.()) : this.items;
+    if (!this.sketch.size) return all;
+    // Nova is drawing: these look as far as its pointer has come (nova/stage.js). What is saved is already whole.
+    const own = new Set(this.items.map((d) => d.id));
+    return [...all.map((d) => (this.sketch.has(d.id) ? this.sketch.get(d.id) : d)), ...[...this.sketch].filter(([id]) => !own.has(id)).map(([, d]) => d)].filter(Boolean);
+  }
 
   _finishTool(force = false) {
     this._ruling = false;

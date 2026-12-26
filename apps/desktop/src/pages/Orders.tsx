@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from "react";
-import { api, cleanErr, Order, Plan, Plans, Position, shares, usd, useData } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, cleanErr, Order, pct, Plan, Plans, Position, shares, usd, useData } from "../api";
 import { coName } from "../companies";
-import { IdeaPicture } from "../components/IdeaPicture";
-import { Nova, Papers } from "../components/Nova";
-import { Page } from "../components/Sidebar";
-import { Header, Loading, Seg, Tile } from "../components/ui";
+import { sampleBars } from "../bars";
+import { Comet } from "../components/Comet";
+import { Ic } from "../components/icons";
+import { Level, LiveChart, Span } from "../components/LiveChart";
+import { Papers } from "../components/Nova";
+import { Select } from "../components/Select";
+import { market, useMarket } from "../market";
+import { avg, Bars, beta, change, read, rsi, swing } from "../stats";
+import { Go } from "../tabs";
+import { Header, Loading, Seg, Stats, Tile } from "../components/ui";
 import { debate, ICON, ideaTitle, mind, record, tally, View, views, Who } from "../ideas";
 
 type Tab = "waiting" | "placed" | "skipped";
@@ -14,16 +20,14 @@ const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${usd(Math.abs
 const failed = (c: Plan) => c.nova.checks.some((x) => !x.ok);
 const blocked = (c: Plan) => failed(c) || c.nova.cash_change === 0;
 const Icon = ({ d, s = 18 }: { d: string; s?: number }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
-const Back = ({ label, onClick }: { label: string; onClick: () => void }) => <button className="iback" aria-label={label} title={label} onClick={onClick}><Icon d="M19 12H5M11 6l-6 6 6 6" /></button>;
-const Dots = ({ v }: { v: View[] }) => <span className="vdots" aria-hidden="true">{v.map((x) => <i key={x.who} className={x.v > 0 ? "up" : x.v < 0 ? "no" : ""} />)}</span>;
-
-/** Ideas: opens on what Nova did, then the list to decide on, and one page per idea. Approving always needs one more confirm. */
-export function Orders({ go, onChange, start = "work" }: { go: (p: Page) => void; onChange: () => void; start?: "work" | "list" }) {
+/** Ideas: the list on the left, one idea with its live chart in the middle, its numbers on the right. Approving always needs one more confirm. */
+export function Orders({ go, ask, onChange, first }: { go: Go; ask: (q: string) => void; onChange: () => void; first: string | null }) {
   const data = useData<Plans>("/v1/plans");
   const pos = useData<Position[]>("/v1/positions");
-  const [view, setView] = useState<"work" | "list" | "idea">(start);
+  const [view, setView] = useState<"work" | "list">("list");
   const [tab, setTab] = useState<Tab>("waiting");
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(first);
+  const [strat, setStrat] = useState("all");
   const [draft, setDraft] = useState<Order | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,8 +35,11 @@ export function Orders({ go, onChange, start = "work" }: { go: (p: Page) => void
   const [party, setParty] = useState(false);
   const top = useRef<HTMLDivElement>(null);
   const d = data.data;
-  const plan = d?.plans.find((c) => c.id === sel);
+  useEffect(() => { if (first) { setSel(first); setView("list"); } }, [first]);
   useEffect(() => { setDraft(null); setErr(null); top.current?.scrollTo(0, 0); }, [sel, view]);
+  const list = (d?.plans ?? []).filter((c) => tabOf(c) === tab && (strat === "all" || c.nova.strategy.name === strat));
+  const plan = d?.plans.find((c) => c.id === sel) ?? list.find((c) => c.nova.verdict === "do") ?? list[0];
+  useEffect(() => { if (plan && tabOf(plan) !== tab && plan.id === sel) setTab(tabOf(plan)); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!party) return; const t = setTimeout(() => setParty(false), 4000); return () => clearTimeout(t); }, [party]);
   useEffect(() => {
     if (!confirm) return;
@@ -60,107 +67,101 @@ export function Orders({ go, onChange, start = "work" }: { go: (p: Page) => void
   const restore = () => run(async () => { await api.post(`/v1/calls/${plan!.id}/restore`); refresh(); });
 
   if (!d) return <><Header title="Ideas" />{data.error ? <div className="page"><div className="err" role="alert">Nova couldn't load your ideas: {data.error}</div><button className="btn" style={{ alignSelf: "flex-start" }} onClick={data.reload}>Try again</button></div> : <Loading />}</>;
-  const of = (t: Tab) => d.plans.filter((c) => tabOf(c) === t);
-  const open = of("waiting"), list = of(tab), doing = list.filter((c) => c.nova.verdict === "do"), other = list.filter((c) => c.nova.verdict === "skip");
-  const pick = (c: Plan) => { setSel(c.id); setView("idea"); };
+  const of = (t: Tab) => d.plans.filter((c) => tabOf(c) === t).length;
+  const open = d.plans.filter((c) => c.status === "new"), doing = list.filter((c) => c.nova.verdict === "do"), other = list.filter((c) => c.nova.verdict === "skip"), names = [...new Set(d.plans.map((c) => c.nova.strategy.name))];
   const groups: [string, Plan[]][] = tab === "waiting" ? [["Do these, in this order", doing], ["Better to skip", other]] : [[tab === "placed" ? "Approved" : "Skipped", list]];
-
+  const n = (t: Tab, l: string) => `${l}${of(t) ? ` ${of(t)}` : ""}`;
   if (view === "work") return <Work d={d} open={open.length} holdings={new Set((pos.data ?? []).map((x) => x.symbol)).size} see={() => setView("list")} />;
-  if (view === "idea" && plan) {
-    const next = open.find((c) => c.id !== plan.id);
-    return (
-      <>
-        <div className="page" ref={top}>
-          <Idea c={plan} d={d} pos={pos.data?.find((x) => x.symbol === plan.symbol && x.account_id === d.account?.id)} back={() => setView("list")} err={err} busy={busy} approve={approve} skip={skip} restore={restore}
-            next={next ? () => pick(next) : () => { setView("list"); setTab("waiting"); }} nextT={next ? "Next idea" : "Back to all ideas"}
-            ask={() => { sessionStorage.setItem("talk.ask", `Explain the idea to ${plan.side} ${plan.symbol}. Why now, and what could go wrong?`); go("talk"); }} />
-        </div>
-        {confirm && draft && <Confirm c={plan} account={d.account?.label ?? "paper"} cancel={() => setConfirm(false)} place={place} />}
-        {party && <Papers />}
-      </>);
-  }
-  return (
-    <div className="page" ref={top}>
-      <div className="ihead"><Back label="What Nova did" onClick={() => setView("work")} /><div><h1>You decide</h1><p>Pick an idea to see why. Then approve it or skip it.</p></div><span className="pill warn">Sample data</span>
-        <Seg items={[["waiting", `Waiting${open.length ? ` · ${open.length}` : ""}`], ["placed", `Approved${of("placed").length ? ` · ${of("placed").length}` : ""}`], ["skipped", `Skipped${of("skipped").length ? ` · ${of("skipped").length}` : ""}`]]} value={tab} onChange={setTab} /></div>
-      <Checkup d={d} doing={open.filter((c) => c.nova.verdict === "do")} />
-      <section className="v2card ilist" aria-label="Ideas">
-        {groups.filter(([, r]) => r.length).map(([t, r]) => <div key={t}><h3>{t}</h3>{r.map((c) => <Row key={c.id} c={c} d={d} pick={() => pick(c)} />)}</div>)}
-        {!list.length && <p className="mut">{tab === "waiting" ? "All decided. Nova will add a new idea when it finds a good signal." : tab === "placed" ? "Ideas you approve show up here." : "Ideas you skip show up here."}</p>}
-      </section>
-    </div>);
-}
-
-function Checkup({ d, doing }: { d: Plans; doing: Plan[] }) {
-  const over = d.over_limit, b = d.before, a = d.after, names = over.slice(0, 3).map((x) => coName(x.symbol)), more = over.length - names.length;
-  const list = more > 0 ? `${names.join(", ")} and ${more} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
-  const stats: [string, number, number, string][] = [];
-  if (b.position && a.position) stats.push(["Biggest stock", b.position.pct, a.position.pct, `limit ${d.position_limit}%`]);
-  if (b.sector && a.sector) stats.push([b.sector.name === "Tech" ? "Technology" : b.sector.name, b.sector.pct, a.sector.pct, `limit ${d.sector_limit}%`]);
-  stats.push(["Cash", b.cash, a.cash, ""]);
-  return (
-    <section className="v2card icheck" aria-label="Portfolio check">
-      <div className="inova" aria-hidden="true"><Nova act="point" size={66} /></div>
-      <div className="tx"><b>{over.length ? "Your portfolio needs a rebalance" : "Your portfolio is in good shape"}</b>
-        <p>{over.length ? `${list} ${over.length > 1 ? "are" : "is"} over your ${d.position_limit}% limit.` : "Every stock is inside your limit."}{doing.length ? ` The numbers on the right show what my ${doing.length === 1 ? "suggestion changes" : `${doing.length} suggestions change`}.${d.over_after ? ` ${d.over_after} would still be over, so we go step by step.` : ""}` : ""}</p></div>
-      {stats.map(([t, x, y, l]) => <div key={t} className="st"><small>{t}</small><span>{x.toFixed(1) !== y.toFixed(1) && <span className="mut">{p1(x)} → </span>}<b>{p1(y)}</b></span>{l && <small>{l}</small>}</div>)}
-    </section>);
-}
-
-function Row({ c, d, pick }: { c: Plan; d: Plans; pick: () => void }) {
-  const n = c.nova, v = views(c, d), s = c.status;
-  const state = s === "skipped" ? "Skipped" : s !== "new" ? "Approved" : n.verdict === "skip" ? "Nova says skip" : n.wait ? "After the sales above" : "Nova agrees";
-  return (
-    <button className="irow" onClick={pick}><Tile symbol={c.symbol} size={46} />
-      <span className="tx"><b>{ideaTitle(c)}</b><small>{c.reasons[0]}</small></span>
-      <span className="vote"><b className={s === "skipped" ? "mut" : s === "new" && (n.verdict === "skip" || n.wait) ? "warn" : "up"}>{state}</b><small><Dots v={v} />{tally(v)}</small></span>
-      <span className="amt"><b>{signed(n.cash_change)}</b><small>{n.cash_change < 0 ? "cash out" : "cash in"}</small></span><Icon d="M9 6l6 6-6 6" /></button>);
-}
-
-type IdeaProps = { c: Plan; d: Plans; pos?: Position; back: () => void; ask: () => void; err: string | null; busy: boolean; approve: () => void; skip: () => void; restore: () => void; next: () => void; nextT: string };
-function Idea({ c, d, pos, back, ask, err, busy, approve, skip, restore, next, nextT }: IdeaProps) {
-  const n = c.nova, s = n.strategy, go = n.verdict === "do", open = c.status === "new", skipped = c.status === "skipped", settled = !open && !skipped;
-  const v = views(c, d), t = debate(c, d), [mT, mX] = mind(c, d), buy = c.side === "buy", no = blocked(c);
-  const big = c.side === "trim" ? `${coName(c.symbol)} grew past the limit you set` : c.reasons[0].replace(/\.$/, "");
-  const cap = c.side === "trim" ? "Its share of your money over the last year, with the shares you hold now. Sample prices." : buy ? "Each candle is one day. The plan is on the right. Sample prices." : "Each candle is one trading day. Sample prices.";
-  const held = pos?.qty ?? 0, gain = pos ? (c.entry - pos.avg_cost) * Math.min(c.qty, held) : 0;
-  const facts: [string, string][] = buy ? [["If it works", n.reward != null ? `+${usd(n.reward)}` : "No target"], ["If it fails", n.risk != null ? `−${usd(n.risk)}` : "No exit set"]]
-    : settled ? [["Cash you got", usd(n.cash_change)], ["Share of your money", p1(n.impact.position[0])]]
-      : [["Cash you get", usd(n.cash_change)], c.side === "trim" ? ["Shares you keep", `${Math.max(0, held - c.qty)} of ${held}`] : [gain >= 0 ? "Profit you lock in" : "Loss you take", signed(gain)]];
-  const sum = buy ? (n.risk && n.reward ? `You risk $1 to try to make ${usd(n.reward / n.risk, 2)}.` : "") : c.side === "trim" ? "You take some money off the table and keep the rest." : "This keeps to the plan you started with.";
-  const foot = settled ? "Approved. The order went to your paper account." : skipped ? "Skipped. Nothing was sent." : n.wait ? "Approve the sales first. They make room for this one." : no ? "One of your safety limits stops this one." : "You get one last confirm before anything is sent.";
-  const acts = open ? <><button className={"okb" + (go && !no ? " gl" : "") + (go ? "" : " ghost")} onClick={approve} disabled={busy || !d.account || no}>{busy ? "Checking…" : n.wait ? "Sales first" : no ? "Blocked" : go ? "Approve" : "Approve anyway"}</button><button className={go ? "ghost" : ""} onClick={skip} disabled={busy}>Skip</button></>
-    : <>{skipped && <button className="ghost" onClick={restore} disabled={busy}>Undo</button>}<button className="okb" onClick={next}>{nextT}</button></>;
-  const L = 34 + 14 * (go ? 1 : -1), R = 34 - 14 * (go ? 1 : -1), pan = (x: number, y: number) => `M${x - 27} ${y + 34}h54a27 17 0 0 1 -54 0z`, rope = (x: number, y: number) => `M${x - 24} ${y + 34}L${x} ${y - 10}L${x + 24} ${y + 34}`;
-  const side = (r: { who: Who; t: string }[], cls: string) => <div className={"say " + cls}>{r.map((b) => <div key={b.t}><b><Icon d={ICON[b.who]} s={16} />{b.who} analyst</b><p>{b.t}</p></div>)}</div>;
+  const next = open.find((c) => c.id !== plan?.id);
   return (
     <>
-      <div className="ihead"><Back label="Back to all ideas" onClick={back} /><Tile symbol={c.symbol} size={50} /><div><h1>{ideaTitle(c)}</h1><p>{buy ? "Buy" : "Sell"} {shares(c.qty)} at about {usd(c.entry, 2)} · {c.side === "trim" ? "Rebalance" : c.side === "sell" ? "Exit" : "New buy"}</p></div>
-        <span className="pill warn">Sample data</span><button className="btn" onClick={ask}>Ask Nova</button></div>
-      <div className="itop">
-        <section className="v2card" aria-label="The picture"><h2>{big}</h2><span className="mut">{cap}</span><IdeaPicture c={c} d={d} pos={pos} title={big} /></section>
-        <section className="v2card ihero" aria-label="Nova's decision">
-          <div className="who"><Nova key={c.id + c.status} act={settled ? "party" : go ? "point" : "guard"} size={104} /><div><small>My decision</small><b>{n.title}</b></div></div>
-          <div className="nums">{facts.map(([a, x]) => <div key={a}><small>{a}</small><b>{x}</b></div>)}</div>
-          <p>{n.why}</p>{sum && <small>{sum}</small>}
-          <div className="acts">{acts}</div><small className="ft" aria-live="polite">{foot}</small>{err && <div className="err" role="alert">{err}</div>}
-        </section>
+      <div className="tabbar"><h1>Ideas</h1><Seg items={[["waiting", n("waiting", "To decide")], ["placed", n("placed", "Approved")], ["skipped", n("skipped", "Skipped")]]} value={tab} onChange={(t) => { setTab(t); setSel(null); }} />
+        <Select small label="Strategy" value={strat} onChange={(v) => { setStrat(v); setSel(null); }} options={[{ value: "all", label: "All strategies" }, ...names.map((x) => ({ value: x, label: x }))]} /><span className="sp" /><button className="btn" onClick={() => setView("work")}>How Nova found these</button><span className="pill warn">Sample data</span></div>
+      <div className="ideas">
+        <nav className="ilist2" aria-label="Ideas"><div>
+          {groups.filter(([, r]) => r.length).map(([t, r]) => <section key={t}><h3>{t}</h3>{r.map((c) => <Row key={c.id} c={c} on={c.id === plan?.id} pick={() => setSel(c.id)} />)}</section>)}
+          {!list.length && <p className="mut">{tab === "waiting" ? "All decided. Nova adds a new idea when it finds a good signal." : tab === "placed" ? "Ideas you approve show up here." : "Ideas you skip show up here."}</p>}</div>
+          <Checkup d={d} n={open.filter((c) => c.nova.verdict === "do").length} />
+        </nav>
+        {plan ? <Idea key={plan.id} c={plan} d={d} go={go} pos={pos.data?.find((x) => x.symbol === plan.symbol && x.account_id === d.account?.id)} err={err} busy={busy} approve={approve} skip={skip} restore={restore} top={top}
+          next={() => { setTab("waiting"); setSel(next?.id ?? null); }} nextT={next ? "Next idea" : "All ideas"}
+          ask={() => ask(`Explain the idea to ${plan.side} ${plan.symbol}. Why now, and what could go wrong?`)} /> : <p className="mut framewait" style={{ position: "static", flex: 1 }}>Nothing to show here yet.</p>}
       </div>
-      <section className="v2card ibox" aria-label="The debate"><h2>My team argued about it</h2><span className="mut">One side argues for the idea, the other against it. I listen, then decide.</span>
-        <div className="debate">{side(t.pro, "pro")}
-          <div className="weigh"><svg viewBox="0 0 200 118" fill="none" aria-hidden="true"><path d="M100 26V106M76 108h48" stroke="var(--mut)" strokeWidth="4" strokeLinecap="round" /><path d={`M30 ${L - 10}L170 ${R - 10}`} stroke="var(--ink)" strokeWidth="4" strokeLinecap="round" /><path d={rope(30, L) + rope(170, R)} stroke="var(--mut)" strokeWidth="1.5" /><path d={pan(30, L)} fill="var(--up)" /><path d={pan(170, R)} fill="var(--warn)" /><circle cx="100" cy="24" r="6" fill="var(--ink)" /></svg>
-            <div className="ends"><span className="up">{t.sides[0]}</span><span className="warn">{t.sides[1]}</span></div><b>{t.win}</b><p>{t.because}</p></div>
-          {side(t.con, "con")}</div></section>
-      <section className="v2card ibox" aria-label="All five analysts"><div className="row"><h2>What each analyst found</h2><Dots v={v} /><span className="mut">{tally(v)}</span></div>
-        <div className="team">{v.map((k) => <div key={k.who} className={k.v > 0 ? "up" : k.v < 0 ? "no" : ""}><i><Icon d={ICON[k.who]} /></i><b>{k.who}</b><span><b>{k.h}</b><small>{k.p}</small></span><small>{k.from}</small><em>{k.v > 0 ? "Agrees" : k.v < 0 ? "Against" : "Neutral"}</em></div>)}</div></section>
-      <div className="itwo">
-        <section className="v2card ibox"><span className="mut">{s.id === "limit" ? "The rule behind it" : "The strategy behind it"}</span><h2>{s.name}</h2><p>{s.rule || c.reasons.join(" ")}</p>
-          {s.win != null && s.n && <div className="wins" role="img" aria-label={`${s.win}% of ${s.n} sample trades won`}>{Array.from({ length: s.n }, (_, i) => <i key={i} className={i < Math.round((s.win! / 100) * s.n!) ? "up" : ""} />)}</div>}
-          <p className="mut">{s.id === "limit" ? "You set this rule in your safety limits." : record(c)}</p></section>
-        <section className="v2card ibox"><h2>Does it fit your portfolio?</h2>
-          <Meter t={coName(c.symbol)} v={n.impact.position} limit={d.position_limit} />{n.impact.sector && n.sector !== "ETF" && <Meter t={n.sector === "Tech" ? "Technology" : n.sector!} v={n.impact.sector} limit={d.sector_limit} />}<Meter t="Cash" v={n.impact.cash} /></section>
+      {confirm && draft && plan && <Confirm c={plan} account={d.account?.label ?? "paper"} cancel={() => setConfirm(false)} place={place} />}
+      {party && <Papers />}
+    </>);
+}
+
+/** What the whole portfolio looks like once the suggestions are done. */
+function Checkup({ d, n }: { d: Plans; n: number }) {
+  const b = d.before, a = d.after, rows: [string, number, number][] = [["Cash", b.cash, a.cash]];
+  if (b.position && a.position) rows.push(["Biggest stock", b.position.pct, a.position.pct]);
+  if (b.sector && a.sector) rows.push([b.sector.name === "Tech" ? "Technology" : b.sector.name, b.sector.pct, a.sector.pct]);
+  return <section className="iafter"><h3>{n > 1 ? `If you approve all ${n}` : n ? "If you approve it" : "Your portfolio now"}</h3><dl>{rows.map(([t, x, y]) => <div key={t}><dt>{t}</dt><dd>{x.toFixed(1) !== y.toFixed(1) ? `${p1(x)} → ${p1(y)}` : p1(y)}</dd></div>)}</dl>
+    {d.over_limit.length > 0 && <p className="mut">{d.over_limit.length} over your {d.position_limit}% limit now{d.over_after ? `, ${d.over_after} after. We go step by step.` : ", none after."}</p>}</section>;
+}
+
+function Row({ c, on, pick }: { c: Plan; on: boolean; pick: () => void }) {
+  const n = c.nova, s = c.status, state = s === "skipped" ? "Skipped" : s !== "new" ? "Approved" : n.verdict === "skip" ? "Nova says skip" : n.wait ? "After the sales" : "Nova agrees";
+  return <button className={on ? "on" : ""} aria-current={on || undefined} onClick={pick}><Tile symbol={c.symbol} size={32} /><span><b>{ideaTitle(c)}</b><small>{n.strategy.id === "limit" ? `Your ${/\d+%/.exec(n.strategy.rule)?.[0] ?? ""} limit`.replace("  ", " ") : n.strategy.name}</small></span>
+    <span className="r"><b>{signed(n.cash_change)}</b><small className={s === "new" && n.verdict === "do" && !n.wait ? "up" : ""}>{state}</small></span></button>;
+}
+
+/** Its share of your money over the last year, and where the sale would bring it. */
+function Share({ c, d }: { c: Plan; d: Plans }) {
+  const all = useMemo(() => sampleBars(c.symbol, c.entry), [c.symbol, c.entry]), [w0, w1] = c.nova.impact.position, last = all[all.length - 1].close, h = all.filter((_, i) => (all.length - 1 - i) % 5 === 0).map((b) => (b.close / last) * w0);
+  const done = c.status !== "new" && c.status !== "skipped", lo = Math.min(...h, w1, d.position_limit) * 0.8, hi = Math.max(...h) * 1.06, y = (v: number) => 8 + ((hi - v) / (hi - lo)) * 112, pts = h.map((v, i) => `${((i * 218) / (h.length - 1)).toFixed(1)} ${y(v).toFixed(1)}`).join("L");
+  return <svg className="ishare" viewBox="0 0 320 146" fill="none" role="img" aria-label={`${p1(w0)} of your money now${done ? "" : `, ${p1(w1)} after the sale`}. Your limit is ${d.position_limit}%.`}>
+    <path d={`M${pts}L218 128L0 128Z`} fill="var(--bar)" fillOpacity=".12" /><path d={`M${pts}`} stroke="var(--bar)" strokeWidth="2" strokeLinejoin="round" /><path d={`M0 ${y(d.position_limit)}H320`} stroke="var(--mut)" strokeDasharray="4 4" />
+    <text x="0" y={Math.min(143, y(d.position_limit) + 15)} fontSize="11.5" fill="var(--mut)">Your {d.position_limit}% limit</text><circle cx="218" cy={y(w0)} r="4" fill="var(--bar)" /><text x="228" y={y(w0) - 6} fontSize="12.5" fontWeight="650" fill="var(--ink)">{p1(w0)} now</text>
+    {!done && <><path d={`M218 ${y(w0)}C246 ${y(w0)} 246 ${y(w1)} 272 ${y(w1)}`} stroke="var(--up)" strokeWidth="2" strokeLinecap="round" strokeDasharray="1 5" /><circle cx="272" cy={y(w1)} r="4" fill="var(--up)" /><text x="318" y={Math.min(143, y(w1) + 17)} textAnchor="end" fontSize="12.5" fontWeight="650" fill="var(--up)">{p1(w1)} after</text></>}</svg>;
+}
+
+type IdeaProps = { c: Plan; d: Plans; go: Go; pos?: Position; ask: () => void; err: string | null; busy: boolean; approve: () => void; skip: () => void; restore: () => void; next: () => void; nextT: string; top: React.RefObject<HTMLDivElement | null> };
+function Idea({ c, d, go, pos, ask, err, busy, approve, skip, restore, next, nextT, top }: IdeaProps) {
+  const n = c.nova, s = n.strategy, yes = n.verdict === "do", open = c.status === "new", skipped = c.status === "skipped", settled = !open && !skipped, buy = c.side === "buy", no = blocked(c), name = coName(c.symbol);
+  const base = debate(c, d), [mT, mX] = mind(c, d), held = pos?.qty ?? 0, after = settled ? held : Math.max(0, buy ? held + c.qty : held - c.qty), gain = pos ? (c.entry - pos.avg_cost) * Math.min(c.qty, held) : 0;
+  const [span, setSpan] = useState<Span>("6M"), [tf, setTf] = useState("1D"), hist = useMarket<Bars>(`yahoo/chart?symbol=${encodeURIComponent(c.symbol)}&tf=1D`), bars = hist.data?.bars ?? null, [spy, setSpy] = useState<Bars | null>(null);
+  useEffect(() => { let on = true; market<Bars>("yahoo/chart?symbol=SPY&tf=1D").then((x) => on && setSpy(x), () => {}); return () => { on = false; }; }, []);
+  // The chart analyst reads the live chart as soon as it is here. Until then it shows its sample note.
+  const seen = bars ? read(bars, (x) => usd(x, 2)) : null, rising = seen?.title.startsWith("Rising"), falls = seen?.title.startsWith("Still falling"), says = seen && { who: "Chart" as Who, t: `${seen.points[0].t}. ${seen.points[seen.points.length - 1].t}.` };
+  const good = buy ? rising : falls, bad = buy ? falls : rising;
+  const v = views(c, d).map((x): View => (x.who === "Chart" && seen ? { who: "Chart", v: good ? 1 : bad ? -1 : 0, h: seen.title, p: seen.points.slice(0, 2).map((q) => q.t).join(". ") + ".", from: "From: the live chart" } : x));
+  const t = says ? { ...base, pro: [...base.pro.filter((x) => x.who !== "Chart"), ...(good ? [says] : [])], con: [...base.con.filter((x) => x.who !== "Chart"), ...(bad ? [says] : [])] } : base;
+  const live = bars?.[bars.length - 1]?.close, far = live != null && Math.abs(c.entry / live - 1) > 0.03;
+  const levels: Level[] = buy && live != null && !far ? [...(c.target ? [{ price: c.target, label: "Take profit", tone: "up" as const }] : []), { price: c.entry, label: "Buy", tone: "ink" as const }, ...(c.stop ? [{ price: c.stop, label: "Get out", tone: "down" as const }] : [])] : [];
+  const arrow = ([a, b]: number[]) => (a.toFixed(1) !== b.toFixed(1) ? `${p1(a)} → ${p1(b)}` : p1(b)), sector = n.sector === "Tech" ? "Technology" : n.sector;
+  const stats: [string, string, string, string?][] = [buy ? ["You pay", usd(-n.cash_change || c.qty * c.entry), "Before fees"] : [settled ? "Cash you got" : "Cash you get", `+${usd(n.cash_change)}`, "Before fees", "up"],
+    buy ? ["If it works", n.reward != null ? `+${usd(n.reward)}` : "No target", n.risk != null ? `If it fails −${usd(n.risk)}` : "No exit set"] : c.side === "trim" ? ["You keep", shares(after), usd(after * c.entry)] : [gain >= 0 ? "Profit you lock in" : "Loss you take", signed(gain), `Paid ${usd(pos?.avg_cost ?? c.entry, 2)} each`, gain >= 0 ? "up" : "down"],
+    ["Share of your money", arrow(n.impact.position), `Your limit is ${d.position_limit}%`], ...(n.impact.sector && n.sector !== "ETF" ? [[sector!, arrow(n.impact.sector), `Your limit is ${d.sector_limit}%`] as [string, string, string]] : []), ["Team vote", `${v.filter((x) => x.v > 0).length} of ${v.length}`, `For the ${c.side}`]];
+  const foot = settled ? "Approved. The order went to your paper account." : skipped ? "Skipped. Nothing was sent." : n.wait ? "Approve the sales first. They make room for this one." : no ? "One of your safety limits stops this one." : "You get one last confirm before anything is sent.";
+  const acts = open ? <><button className="btn" onClick={skip} disabled={busy}>Skip</button><button className={"btn" + (yes && !no ? " primary" : "")} onClick={approve} disabled={busy || !d.account || no}>{busy ? "Checking…" : n.wait ? "Sales first" : no ? "Blocked" : yes ? "Approve" : "Approve anyway"}</button></>
+    : <>{skipped && <button className="btn" onClick={restore} disabled={busy}>Undo</button>}<button className="btn primary" onClick={next}>{nextT}</button></>;
+  const a50 = bars && avg(bars, 50), a200 = bars && avg(bars, 200), year = bars && Math.max(...bars.slice(-252).map((b) => b.high)), r14 = bars && rsi(bars), sw = bars && swing(bars), bt = bars && spy ? beta(bars, spy.bars) : null;
+  const nums: [string, number | null][] = bars && live != null ? [["Last month", change(bars, 21)], ["Last 3 months", change(bars, 63)], ["Against its 50-day average", a50 ? live / a50 - 1 : null], ["Against its 200-day average", a200 ? live / a200 - 1 : null], ["From its year high", year ? live / year - 1 : null]] : [];
+  return (
+    <>
+      <div className="imid" ref={top}>
+        <header className="cohead"><Tile symbol={c.symbol} size={38} /><div className="nm"><h1>{ideaTitle(c)}</h1><span className="mut">{buy ? "Buy" : "Sell"} {c.side === "trim" && !settled ? `${c.qty} of your ${held} shares` : shares(c.qty)} at about {usd(c.entry, 2)}</span></div><span className="sp" /><button className="btn" onClick={ask}>Ask Nova</button>{acts}</header>
+        {(err || no || n.wait || !open) && <p className={"inote" + (err ? " bad" : "")} role={err ? "alert" : undefined}>{err ?? foot}</p>}
+        <Stats rows={stats} />
+        <div className="cotool"><Seg items={(["1M", "3M", "6M", "1Y"] as Span[]).map((x) => [x, x])} value={span} onChange={setSpan} /><Select small label="Candle size" value={tf} onChange={setTf} options={[{ value: "1D", label: "1D", note: "One candle a day" }, { value: "1W", label: "1W", note: "One candle a week" }]} /><span className="lg"><i style={{ background: "var(--amber)" }} />{tf === "1D" ? "50-day" : "10-week"} average</span><span className="sp" /><button className="btn ic" onClick={() => go("chart", { symbol: c.symbol })}>Open chart<Ic n="open" s={15} /></button></div>
+        <div className="cochart">{bars ? <LiveChart bars={bars} span={span} weekly={tf === "1W"} theme={document.documentElement.dataset.theme ?? "light"} levels={levels} label={`${name} live prices, ${span}`} /> : <p className="mut framewait">{hist.error ? <>The live chart did not load.&nbsp;<button className="btn" onClick={hist.reload}>Try again</button></> : "Loading the live chart…"}</p>}</div>
+        {far && <p className="inote">The chart is live. This sample idea was made at {usd(c.entry, 2)}, and {name} is at {usd(live!, 2)} now.</p>}
+        <table className="t iteam"><thead><tr><th>My team argued about it</th><th>What they found</th><th>Proof</th><th className="r">Vote</th></tr></thead>
+          <tbody>{v.map((k) => <tr key={k.who}><td><span className="row"><Icon d={ICON[k.who]} s={16} /><b>{k.who}</b></span></td><td>{k.h}</td><td className="mut">{k.p}<small>{k.from}</small></td><td className="r"><span className={"pill " + (k.v > 0 ? "up" : k.v < 0 ? "warn" : "")}>{k.v > 0 ? "For" : k.v < 0 ? "Against" : "Neutral"}</span></td></tr>)}</tbody></table>
+        <section className="iargue"><div><h3>{t.sides[0]}</h3><ul>{t.pro.map((x) => <li key={x.t}><b>{x.who}</b> {x.t}</li>)}</ul></div><div><h3>{t.sides[1]}</h3><ul>{t.con.map((x) => <li key={x.t}><b>{x.who}</b> {x.t}</li>)}</ul></div><div><h3>{t.win}</h3><p>{t.because}</p></div></section>
+        <section className="ifit"><h3>Before and after</h3><div><Meter t={name} v={n.impact.position} limit={d.position_limit} />{n.impact.sector && n.sector !== "ETF" && <Meter t={sector!} v={n.impact.sector} limit={d.sector_limit} />}<Meter t="Cash" v={n.impact.cash} /></div></section>
       </div>
-      <section className="v2card ihero idec" aria-label="Decide"><div><small>{mT}</small><b>{mX}</b></div><div className="acts">{acts}</div></section>
+      <aside className="coside">
+        {c.side === "trim" ? <section><h3>Its share of your money</h3><p className="mut">Last 12 months, sample prices</p><Share c={c} d={d} /></section>
+          : buy ? <section><h3>The plan</h3><dl>{c.target != null && <div><dt>Take profit at</dt><dd className="up">{usd(c.target, 2)}</dd></div>}<div><dt>Buy at about</dt><dd>{usd(c.entry, 2)}</dd></div>{c.stop > 0 && <div><dt>Get out at</dt><dd className="down">{usd(c.stop, 2)}</dd></div>}{n.risk && n.reward ? <div><dt>For each $1 at risk</dt><dd>{usd(n.reward / n.risk, 2)}</dd></div> : null}</dl></section>
+            : <section><h3>The plan</h3><dl><div><dt>You paid</dt><dd>{usd(pos?.avg_cost ?? c.entry, 2)}</dd></div><div><dt>Sell at about</dt><dd>{usd(c.entry, 2)}</dd></div><div><dt>Shares left</dt><dd>{after}</dd></div></dl></section>}
+        <section><h3>The numbers on {name}</h3><dl>{nums.map(([a, x]) => <div key={a}><dt>{a}</dt><dd className={x == null ? "" : x >= 0 ? "up" : "down"}>{x == null ? "—" : pct(x)}</dd></div>)}{bars && <><div><dt>RSI, 14 days</dt><dd>{r14 == null ? "—" : Math.round(r14)}</dd></div><div><dt>Yearly swing</dt><dd>{sw == null ? "—" : pct(sw, 0, false)}</dd></div><div><dt>Moves with the market</dt><dd>{bt == null ? "—" : `${bt.toFixed(1)}×`}</dd></div></>}</dl>{!bars && <p className="mut">{hist.error ? "No live prices right now." : "Loading…"}</p>}</section>
+        <section><h3>If {name} falls 10%</h3><dl>{held > 0 && <div><dt>With {shares(held)}</dt><dd className="down">{signed(-held * c.entry * 0.1)}</dd></div>}{after !== held && <div><dt>With {shares(after)}</dt><dd className={after ? "down" : ""}>{after ? signed(-after * c.entry * 0.1) : "$0"}</dd></div>}</dl></section>
+        <section><h3>{s.id === "limit" ? "The rule behind it" : s.name}</h3><p>{s.rule || c.reasons.join(" ")}</p>{(s.id === "limit" || record(c)) && <p className="mut">{s.id === "limit" ? "You set this rule in your safety limits." : record(c)}</p>}<h3 style={{ marginTop: 14 }}>{mT}</h3><p>{mX}</p></section>
+        <section><div className="csay"><Comet size={48} /><div><h3 style={{ fontSize: 13.5 }}>{n.title}</h3><p className="mut">{n.why}</p></div></div></section>
+      </aside>
     </>);
 }
 
@@ -178,17 +179,17 @@ function Work({ d, open, holdings, see }: { d: Plans; open: number; holdings: nu
     ["Check your holdings", "Done", `All ${holdings} checked. ${big ? `${coName(big.symbol)} is ${p1(big.pct)}, over your ${d.position_limit}% limit.` : "Every one is inside your limit."}`, "M4 20h16M6 20V10M10 20V5M14 20v-8M18 20v-5"],
     ["Research the ideas", "Sample", "Sample notes for now. This step needs a news source.", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"],
     ["Check your limits", "Done", open ? `${fit} of ${open} waiting idea${open > 1 ? "s" : ""} fit your stock, sector and stop loss limits.` : "Nothing is waiting to be checked.", ICON.Risk],
-    ["Write the briefing", "Done", "Your short read is on Home.", ICON.News],
+    ["Write it up", "Done", "Each idea comes with its reasons and its numbers.", ICON.News],
     ["You decide", open ? "Your turn" : "Done", open ? "Approve or skip each idea. Nova never trades on its own." : "All decided. Nothing is waiting for you.", "M5 12l5 5L20 7"]];
   return (
-    <div className="page"><div className="ihead"><div><h1>Nova at work</h1><p>Nova does every job for the briefing, in order. You see each step.</p></div><span className="pill warn">Sample data</span></div>
+    <><div className="tabbar"><h1>How Nova found these</h1><span className="sp" /><span className="pill warn">Sample data</span><button className="btn" onClick={see}>Back to ideas</button></div><div className="page">
       <div className="iwork">
-        <div className="l"><section className="v2card nv"><div className="thinkbox">{open ? "All done! I need you for the last step." : "All done! Nothing is waiting for you."}</div><Nova act={open ? "party" : "look"} size={170} /><small>{open ? "Now: your turn" : "Now: resting"}</small><b>{open ? "Your ideas are ready" : "You decided everything"}</b>
+        <div className="l"><section className="v2card nv"><div className="thinkbox">{open ? "All done! I need you for the last step." : "All done! Nothing is waiting for you."}</div><Comet size={150} /><small>{open ? "Now: your turn" : "Now: resting"}</small><b>{open ? "Your ideas are ready" : "You decided everything"}</b>
           <div className="pr"><span><span>The briefing</span><b>{open ? 5 : 6} of 6 jobs done</b></span><div><i style={{ width: open ? "84%" : "100%" }} /></div></div></section>
           <section className="v2card ihero"><small>Right now</small><b>{open} idea{open === 1 ? "" : "s"} to decide</b><small>Nothing is bought or sold until you say yes.</small><div className="acts"><button className="okb" onClick={see}>See your ideas</button></div></section></div>
         <section className="v2card"><div className="row"><h2>The jobs</h2><span className="mut" style={{ marginLeft: "auto" }}>same steps every time</span></div>
           <ol>{jobs.map(([t, s, x, i], k) => <li key={t} className={s === "Your turn" ? "turn" : ""}><i className={s === "Done" ? "up" : ""}><Icon d={i} s={19} /></i><div><b>{t}</b><span className={"pill " + (s === "Done" ? "up" : "warn")}>{s}</span><p>{x}</p></div>{k === 5 && open > 0 && <button className="btn primary gl" onClick={see}>See your ideas</button>}</li>)}</ol></section>
-      </div></div>);
+      </div></div></>);
 }
 
 function Confirm({ c, account, cancel, place }: { c: Plan; account: string; cancel: () => void; place: () => void }) {

@@ -95,6 +95,9 @@ class Service:
                          (status,) if status else ())
         for r in rows:
             r["reasons"] = json.loads(r["reasons"])
+        off = set(self.db.setting("ideas_off") or [])
+        if off:  # a strategy the user switched off sends no new ideas; what is already decided stays
+            rows = [r for r in rows if r["status"] != "new" or (resolve(r["strategy"]) or {"id": None})["id"] not in off]
         return rows
 
     def propose_call(self, symbol: str, side: str, entry: float, stop: float, target: float | None, qty: float,

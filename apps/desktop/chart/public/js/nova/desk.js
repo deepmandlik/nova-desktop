@@ -5,7 +5,10 @@ import { displayTicker, searchYahoo } from '../datafeed.js';
 import { futureTimes } from '../future-times.js';
 import { onAppearanceChange, palette } from '../theme.js';
 import { brief, draw, fromAi, read, words } from './analysis.js';
+import { comet } from './comet.js';
 import { createListener, MIC } from './listen.js';
+import { CROSS, IN_TABS } from './shell.js';
+import { createStage } from './stage.js';
 import { createStrategies } from './strategies.js';
 import { createWalk, reach, steps, wantsAnalysis } from './walk.js';
 
@@ -33,9 +36,11 @@ const PANELS = [[/^(the )?(pine|script|code)( script)? ?editor$/i, 'ed-btn', 'ed
   [/^(me )?(the |latest )*(news|calendar|headlines)$/i, 'nw-btn', 'news'], [/^(the )?options?( chain)?$/i, 'op-btn', 'options'], [/^(the |my )?(paper )?trad(e|ing)( panel)?$/i, 'tr-btn', 'trading'], [/^(the )?indicators?$/i, 'ind-btn', null], [/^(an? |the )?(price )?alerts?$/i, 'alert-btn', null]];
 
 const PINE_RULES = 'Write one complete TradingView Pine Script version 6 indicator. Use indicator(), ta.* functions, plot, plotshape and bgcolor. Work out every ta.* value on its own line, never inside an if. Do not use request.*, import, or future data. Reply with only the code in one code block.';
+/** What the label beside Nova says while it draws each step. */
+const DOING = { average: 'Drawing the averages', trend: 'Drawing the trend', levels: 'Marking support and resistance', volume: 'Marking heavy trading', blocks: 'Marking order blocks', path: 'Drawing where it could go', plan: 'Drawing the plan' };
 const TF_WORD = { D: 'day', W: 'week', M: 'month' };
 
-export function createDesk({ getView, getViews, getWatchlist, showTab, toast, editor, tester, applyTheme, openCharts, backToCharts, chartsBefore, trading = null }) {
+export function createDesk({ getView, getViews, getWatchlist, showTab, toast, editor, tester, applyTheme, openCharts, backToCharts, chartsBefore, trading = null, closeNova = () => {} }) {
   const root = $('#nova-panel'), app = window.parent !== window ? window.parent : null;
   let shown = null, runs = 0;
   const waiting = new Map();
@@ -61,8 +66,8 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
   const aheadOf = (v) => { const t = futureTimes(v.bars, v.tf, 24); const last = v.bars[v.bars.length - 1].time, sec = v.tf?.sec || 86400; return (k) => t[k - 1] ?? last + k * sec; };
 
   root.innerHTML = `
-    <div class="nv-top"><button type="button" class="nv-back" id="nv-back" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>What Nova can do</button><b id="nv-title">What Nova can do</b><span class="spacer"></span>
-      <button type="button" class="link-btn" id="nv-clear" hidden>Clear drawings</button><button type="button" class="tb-btn icon" id="nv-speak"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18V6L7.500 9.500z" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linejoin="round"/><path class="waves" d="M15 9.500a3.500 3.500 0 0 1 0 5M17.500 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round"/><path class="cut" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round"/></svg></button></div>
+    <div class="nv-top"><button type="button" class="nv-back" id="nv-back" aria-label="What Nova can do" title="What Nova can do" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><b id="nv-title">Nova</b><span class="spacer"></span>
+      <button type="button" class="link-btn" id="nv-clear" hidden>Clear drawings</button><button type="button" class="tb-btn icon" id="nv-speak"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18V6L7.500 9.500z" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linejoin="round"/><path class="waves" d="M15 9.500a3.500 3.500 0 0 1 0 5M17.500 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round"/><path class="cut" d="M15.500 9.500l5 5M20.500 9.500l-5 5" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round"/></svg></button>${IN_TABS ? `<button type="button" class="tb-btn icon" id="nv-close" aria-label="Close Nova" title="Close Nova">${CROSS}</button>` : ''}</div>
     <div class="nv-voice" id="nv-voice" hidden></div>
     <div class="nv-body" id="nv-body" aria-live="polite"></div>
     <form class="nv-ask" id="nv-ask"><input id="nv-q" autocomplete="off" maxlength="300" placeholder="Ask Nova anything" aria-label="Ask Nova"><button type="button" class="nv-mic" id="nv-mic" aria-label="Talk to Nova" title="Talk to Nova, or hold Space">${MIC}</button><button class="nv-mic nv-send" id="nv-send" aria-label="Ask" title="Ask" hidden><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></form>
@@ -80,16 +85,29 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
       : `<b>Let Nova hear you and talk</b><small>${esc(s.error || `A natural voice, and it hears what you say. ${gb(s.left)}, once. It all stays on this Mac.`)}</small><button type="button" class="tb-btn primary" id="nv-voice-get">${s.error ? 'Try again' : 'Download'}</button>`;
   }
   $('#nv-voice').addEventListener('click', (e) => { if (e.target.closest('#nv-voice-get')) post('voice-get'); });
+  let asked = ''; // what the person said, shown above the answer
   /** Fills the panel. home: the list of what Nova can do. */
-  const fill = (html, home = false, step = false) => { if (!step) walk.stop(); body.setAttribute('aria-live', step ? 'off' : 'polite'); body.innerHTML = html; if (!step) body.scrollTop = 0; $('#nv-back').hidden = home; $('#nv-title').hidden = !home; };
+  const fill = (html, home = false, step = false) => { if (!step) walk.stop(); body.setAttribute('aria-live', step ? 'off' : 'polite'); body.innerHTML = html; if (!step) body.scrollTop = 0; $('#nv-back').hidden = home; if (home) asked = ''; else if (asked) body.insertAdjacentHTML('afterbegin', `<p class="nv-you">${esc(asked)}</p>`); };
 
-  const idle = () => fill(CAN.map(([title, rows]) => `<section class="nv-group"><h4>${title}</h4>${rows.map(([id, name, eg, d]) => `<button type="button" class="nv-can" data-do="${id}"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>${name}</b><small>${eg}</small></span></button>`).join('')}</section>`).join(''), true);
+  const hello = (listening = false) => { const v = getView(), s = v ? displayTicker(v.state.symbol) : 'this chart'; return `<div class="nv-hello">${comet(96, listening ? 'listen' : '')}<b>${listening ? 'I am listening' : `Let's look at ${esc(s)}`}</b><p>${listening ? 'Say it in your own words' : 'I can draw on the chart and explain it'}</p></div>`; };
+  const SAY = [['Do the technical analysis', 'analyse this chart'], ['Where should I buy and stop?', 'analyse this chart'], ['Show me the news', 'show me the news'], ['Find a trade here', 'find a trade here']];
+  /** While the microphone is on: Nova listens, with a few things to say. */
+  const listening = () => fill(`${hello(true)}<div class="nv-say">${SAY.map(([a], i) => `<button type="button" data-say="${i}">${a}</button>`).join('')}</div>`, true);
+  const idle = () => { stage.end(); fill(hello() + CAN.map(([title, rows]) => `<section class="nv-group"><h4>${title}</h4>${rows.map(([id, name, eg, d]) => `<button type="button" class="nv-can" data-do="${id}"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>${name}</b><small>${eg}</small></span></button>`).join('')}</section>`).join(''), true); };
   // ---- the step by step analysis, in this panel, while the chart is drawn ----------------------
   let mine = null; // { view, key, future }: the chart being analysed, and the room it had on the right
+  const stage = createStage();
+  const speakOut = async (text, next) => { if (!app || !speaking()) return false; if (next) post('prep', { text: next }); return (await call('say', { text }, 45000)) === 'said'; };
   const walk = createWalk({
     el: body, show: (html) => fill(html, false, true), hush: () => post('hush'),
-    speak: async (text, next) => { if (!app || !speaking()) return false; if (next) post('prep', { text: next }); return (await call('say', { text }, 45000)) === 'said'; },
-    put: (items) => { const v = mine?.view; if (v && keyOf(v) === mine.key && items.length) { put(v, items); count(); } },
+    speak: speakOut, end: () => stage.end(),
+    put: (items, id) => {
+      const v = mine?.view; if (!v || keyOf(v) !== mine.key) return null;
+      const label = DOING[id] ?? '';
+      if (id === 'average') return stage.trace(v, label);
+      if (!items.length) return null;
+      const done = put(v, items, id != null, label); count(); return done;
+    },
     act: (id) => {
       if (id === 'again') { post('hush'); post('say', { text: walk.last }); }
       if (id === 'paper') paperTrade(walk.plan);
@@ -102,7 +120,7 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
   /** Adds the 20, 50 and 200 averages the chart does not have yet. Returns the ones it added. */
   function averages(v) {
     const have = v.state.indicators.filter((x) => /^(ema|sma)$/.test(x.type) && !x.hidden).map((x) => Number(x.params?.length)), added = [];
-    for (const [n, color] of [[20, '#2BC4B6'], [50, '#EC6FB5'], [200, '#B07CF7']]) {
+    for (const [n, color] of [[20, '#2BC4B6'], [50, '#2F80ED'], [200, '#EC6FB5']]) {
       if (v.bars.length < n + 10 || have.some((h) => Math.abs(h - n) <= n * 0.12)) continue;
       v.addIndicator('ema', { length: n }, { ma: color });
       v.state.indicators.at(-1).nova = true; added.push(n); // so "Clear drawings" finds it later, also after a restart
@@ -113,7 +131,8 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
   async function analyseAloud() {
     const v = getView(); if (!v) return;
     runs++; shown = null; showTab('nova');
-    if (document.body.classList.contains('wl-closed') && !full) $('#wl-btn').click();
+    if (!IN_TABS && document.body.classList.contains('wl-closed') && !full) $('#wl-btn').click();
+    asked ||= 'Do the technical analysis';
     const name = () => nameOf(v).replace(/,? (Inc\.?|Corporation|Corp\.?|Limited|Ltd\.?|Company|plc)$/i, '');
     const me = walk.begin('Analysing the chart', 'Getting the prices');
     try {
@@ -125,10 +144,14 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
       mine = { view: v, key, future: mine?.view === v ? mine.future : v.futureBars }; shown = { key, f };
       v.futureBars = Math.max(v.futureBars, AHEAD + 4); v.syncFuture(); v.setDrawingsHidden?.(false);
       const added = averages(v), n = v.bars.length;
+      v.fitPrices?.();
       v.chart.timeScale().setVisibleLogicalRange({ from: Math.max(-2, n - 110), to: n + AHEAD + 3 });
       const day = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
       const all = steps({ f, name: name(), money, tf: TF_WORD[v.tf?.unit] || 'candle', colors: colors(), ahead: aheadOf(v), day, added, range: reach(v.bars.map((x) => x.close), AHEAD) });
-      all[0].say = `Okay, let's look at ${name()} together. ${all[0].say}`;
+      // The scan runs while Nova says what it is about to do; the first mark comes after it.
+      stage.hold(v, v.state.indicators.filter((x) => x.nova && !x.hidden).map((x) => x.id));
+      walk.busy(me, `Scanning ${n.toLocaleString('en-US')} candles`);
+      await stage.scan(v, speakOut(`Okay, I'm analysing ${name()}. Give me a moment to scan the chart.`, all[0].say));
       await walk.play(me, `Analysing ${name()}`, all, money);
     } catch (e) { walk.fail(me, e.message); }
   }
@@ -140,7 +163,13 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
   };
   const colors = () => { const p = palette(); return { up: p.up, down: p.down, accent: p.accent, muted: p.muted }; };
   // Each drawing remembers which colour it uses, so it follows a switch between light and dark.
-  const put = (v, items) => { const c = colors(); v.drawings.items.push(...items.map((x) => ({ id: crypto.randomUUID(), nova: true, tint: Object.keys(c).find((k) => c[k] === x.color), ...x }))); v.drawings._changed(true); };
+  /** shown: Nova's pointer draws them one by one. Resolves when it is done. */
+  const put = (v, items, shown = true, label = 'Marking the chart') => {
+    const c = colors(), mine = items.map((x) => ({ id: crypto.randomUUID(), nova: true, on: v.state.tf, tint: Object.keys(c).find((k) => c[k] === x.color), ...x }));
+    const done = shown ? stage.draw(v, mine, label) : null; // before they are saved, so none shows up whole first
+    v.drawings.items.push(...mine); v.drawings._changed(true);
+    return done;
+  };
   const recolor = (v) => { const c = colors(); let n = 0; for (const x of v?.drawings?.items ?? []) if (x.nova && x.tint && c[x.tint] && x.color !== c[x.tint]) { x.color = c[x.tint]; n++; } if (n) v.drawings._changed(false); };
   const count = () => { clear.hidden = !getView()?.drawings?.items.some((x) => x.nova); };
 
@@ -164,7 +193,7 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
   async function analyse({ question = '', ai = true } = {}) {
     const v = getView(); if (!v) return;
     const me = ++runs, key = keyOf(v);
-    showTab('nova'); post('hush');
+    showTab('nova'); post('hush'); stage.end();
     fill(`<p class="nv-busy"><i class="spinner"></i>Reading ${esc(displayTicker(v.state.symbol))}</p>`);
     try {
       await ready(v);
@@ -172,8 +201,10 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
       const f = read(v.bars), money = moneyOf(v);
       if (!f) throw new Error('This chart has too few candles to read. Try a smaller timeframe.');
       const w = words(f, nameOf(v), money, TF_WORD[v.tf?.unit] || 'candle');
-      drop(v, true); put(v, draw(f, money, colors(), aheadOf(v)));
-      v.setDrawingsHidden?.(false);
+      drop(v, true); v.setDrawingsHidden?.(false);
+      await stage.scan(v);
+      if (me !== runs || keyOf(v) !== key) return;
+      put(v, draw(f, money, colors(), aheadOf(v)));
       shown = { key, f, w };
       result(v, w, ai && app ? '<p class="nv-busy"><i class="spinner"></i>Asking your AI for a second look</p>' : '');
       if (!question) say(w.say);
@@ -212,8 +243,9 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
   }
   const WANT = /^\s*(?:please\s+)?(?:analy[sz]e|analysis of|chart|open|show(?: me)?|draw|check)\s+(?:the\s+)?(.+?)(?:\s+(?:chart|stock|share|for me|please))*[?.!]*\s*$/i;
   const SELF = /^(this|it|the chart|chart|this (chart|stock))$/i;
-  async function answer(q) {
+  async function answer(q, said = q) {
     q = q.trim(); if (!q) return;
+    if (!walk.on || !/^(stop|pause|wait|hold on|be quiet|quiet|go on|go ahead|continue|carry on|resume|next)[.!]?$/i.test(q)) asked = said.trim();
     q = q.replace(/^(?:(?:hey|hi|ok|okay|hello)[\s,]+)?(?:nova|noah)[\s,.!]+(?=\S)/i, '');
     if (walk.on && /^(stop|pause|wait|hold on|be quiet|quiet)[.!]?$/i.test(q)) return walk.pause();
     if (walk.on && /^(go on|go ahead|continue|carry on|resume|next)[.!]?$/i.test(q)) return walk.resume();
@@ -276,7 +308,8 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
   // ---- talking: the app listens on this Mac and sends the words here as they are spoken ----------
   const q = $('#nv-q'), mic = $('#nv-mic'), send = $('#nv-send');
   const buttons = () => { const typed = !!q.value.trim(); send.hidden = !typed; mic.hidden = typed; };
-  const listener = createListener({ post, toast, canListen: () => !!app, started: () => walk.pause() });
+  let idleFor = false;
+  const listener = createListener({ post, toast, canListen: () => !!app, started: () => { walk.pause(); if (!walk.on && $('#nv-back').hidden) { idleFor = true; listening(); } }, ended: () => { if (idleFor) { idleFor = false; idle(); } } });
   const target = { form: $('#nv-ask'), open: () => !root.hidden && !!root.offsetParent && !document.querySelector('.modal:not([hidden])'), said: (x) => answer(x), focus: () => mic.focus() };
   const strategies = createStrategies({ tester, getView, getViews, getWatchlist, openCharts, chartsBefore, backToCharts, ask, inApp: () => !!app, editor, toast, listener });
   listener.add(target); // after the builder: when both are open, the builder is in front
@@ -327,6 +360,8 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
     read: () => analyseAloud(), news: () => openPanel('nw-btn', 'news'), alert: () => openPanel('alert-btn'), build: () => strategies.open('build'), trade: () => paperTrade(), editor: () => editor.open(), find: () => openPanel('sc-btn', 'screener'),
     many: () => { strategies.open(); tester.setScope('many'); }, write: () => start('Write an indicator that shows '), open: () => start('Open '),
   };
+  $('#nv-close')?.addEventListener('click', closeNova);
+  root.addEventListener('click', (e) => { const s = SAY[e.target.closest('[data-say]')?.dataset.say]; if (s) { idleFor = false; listener.stop(true); answer(s[1], s[0]); } });
   root.addEventListener('click', (e) => DO[e.target.closest('[data-do]')?.dataset.do]?.());
 
   // ---- the app around this page -----------------------------------------------------------
@@ -360,7 +395,8 @@ export function createDesk({ getView, getViews, getWatchlist, showTab, toast, ed
   idle();
   return {
     /** The chart, its symbol or its timeframe changed: an old reading must not sit next to a new chart. */
-    sync() { const v = getView(); if (shown && keyOf(v) !== shown.key) { shown = null; runs++; idle(); } recolor(v); count(); },
+    sync() { const v = getView(); if (shown && keyOf(v) !== shown.key) { shown = null; runs++; idle(); } else if (!$('#nv-back').hidden || !v) { /* an answer is showing */ } else if (!listener.on) { const b = body.querySelector('.nv-hello b'); if (b) b.textContent = `Let's look at ${displayTicker(v.state.symbol)}`; } recolor(v); count(); },
+    ask: answer, openSymbol, rest: () => { if (listener.on) listener.stop(true); },
     analyse: analyseAloud, openCode: strategies.openCode,
     toggleFull: () => setFull(!full),
     leaveFull: () => { const was = full; setFull(false); return was; },

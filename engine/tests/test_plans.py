@@ -123,3 +123,15 @@ def test_quick_mcp_list_never_leaks_config(monkeypatch, client):
     monkeypatch.setattr(claude_code, "user_servers", lambda: {"x": {"url": "https://h/?key=SECRET"}, "y": {"command": "c", "env": {"K": "SECRET"}}})
     r = client.get("/v1/claude/mcp?check=false")
     assert [(m["name"], m["transport"]) for m in r.json()["servers"]] == [("x", "http"), ("y", "stdio")] and "SECRET" not in r.text
+
+
+def test_a_strategy_switched_off_sends_no_new_ideas(client):
+    ids = lambda: {p["id"] for p in client.get("/v1/plans").json()["plans"]}  # noqa: E731
+    before = ids()
+    assert "c_seed2" in before
+    assert client.put("/v1/settings/ideas_off", json={"value": ["drift"]}).status_code == 200
+    assert ids() == before - {"c_seed2"}
+    assert "c_seed2" not in {c["id"] for c in client.get("/v1/calls?status=new").json()}
+    assert client.put("/v1/settings/ideas_off", json={"value": ["limit"]}).status_code == 422  # the safety rule always runs
+    client.put("/v1/settings/ideas_off", json={"value": []})
+    assert ids() == before

@@ -1,25 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { GoalSaver } from "../components/Goal";
 import { LimitSliders } from "../components/LimitSliders";
-import { Account, api, Brain as BrainChoice, BrainTest, cap, cleanErr, errCode, Limits, McpFound, McpList, McpRow, Provider, User, useData } from "../api";
+import { Account, api, Order, Brain as BrainChoice, BrainTest, cap, cleanErr, errCode, Limits, McpFound, McpList, McpRow, Provider, User, useData } from "../api";
 import { brainName, BrainPicker } from "../components/BrainPicker";
 import { ModelSelect, Select } from "../components/Select";
+import { Ic, IconName } from "../components/icons";
 import { ThemeSwitch, Toggle } from "../components/ui";
+import { PrefKey, usePrefs } from "../prefs";
+import { Go } from "../tabs";
+import { BrokerRows, Connect, useBrokers } from "./Brokers";
 import { novaVoice, say, setVoiceOn, voiceOn, voices, VoiceStatus, voiceStatus } from "../voice";
 
-const NAV: [string, string, string][] = [
-  ["general", "General", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4"],
-  ["brain", "AI and voice", "M12 3a4 4 0 0 1 4 4v1a3 3 0 0 1 2 5 3 3 0 0 1-3 5h-1v2h-4v-2H9a3 3 0 0 1-3-5 3 3 0 0 1 2-5V7a4 4 0 0 1 4-4z"],
-  ["tools", "MCP", "M14 7l3-3 3 3-3 3zM4 20l9-9M7 4l2 5-5-2z"],
-  ["brokers", "Brokers and limits", "M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18M12 3l9 5H3z"],
-  ["research", "Research sources", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5"],
-  ["skills", "Your instructions", "M4 4h16v12H8l-4 4z"],
+type Page = { id: string; icon: IconName; label: string; note: string; words: string };
+const SETS: [string, Page[]][] = [
+  ["You", [{ id: "account", icon: "user", label: "Account", note: "Name, sign-in and version", words: "email password sign out profile" }, { id: "look", icon: "sun", label: "Look", note: "Theme, size and language", words: "dark light zoom bigger smaller shortcuts keys" }, { id: "alerts", icon: "bell", label: "Alerts", note: "What Nova tells you about", words: "notifications orders briefing speak price" }]],
+  ["Nova", [{ id: "brain", icon: "brain", label: "Brain", note: "The AI Nova thinks with", words: "ai model claude codex api key provider test" }, { id: "voice", icon: "mic", label: "Voice", note: "How Nova talks and listens", words: "speech read aloud microphone speed download" }, { id: "you", icon: "edit", label: "About you", note: "What Nova should remember", words: "instructions style goal memory" }]],
+  ["Money", [{ id: "brokers", icon: "accounts", label: "Brokers", note: "Accounts and where ideas go", words: "ibkr interactive zerodha dhan indmoney connect paper" }, { id: "limits", icon: "shield", label: "Safety limits", note: "Your limits and your goal", words: "risk stop loss drawdown sector stock goal" }, { id: "strategies", icon: "strategies", label: "Strategies", note: "Which ones send you ideas", words: "signals drift breakout pullback rotation top-up" }]],
+  ["Chart and data", [{ id: "chart", icon: "chart", label: "Chart", note: "Candles, colours, time and marks", words: "candle color time zone earnings dividends splits logos range bars" }, { id: "tools", icon: "grid", label: "Connectors", note: "MCP tools Nova can use", words: "mcp server search claude code codex" }, { id: "data", icon: "lock", label: "Data and privacy", note: "Sources, backup and your keys", words: "research sources history download export import keychain log" }]],
 ];
-const NAV2: [string, string, string][] = [
-  ["account", "Account", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"],
-  ["notifications", "Notifications", "M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 21h4"],
-  ["privacy", "Privacy", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"],
-];
+const ALL = SETS.flatMap(([, m]) => m);
 const ic = (d: string) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 
 /** One Flow-style group: a quiet label and a card of rows. */
@@ -30,36 +29,44 @@ function Row({ t, d, children }: { t: string; d?: React.ReactNode; children?: Re
   return <div className="srow"><div className="tx"><b>{t}</b>{d && <span>{d}</span>}</div>{children}</div>;
 }
 
-export function Settings({ tab, setTab, onClose, user, theme, setTheme, onSignOut }: {
-  tab: string; setTab: (t: string) => void; onClose: () => void; user: User; theme: string; setTheme: (t: string) => void; onSignOut: () => void;
+/** The four first steps, until all are done. The gear shows a dot as long as this list is not empty. */
+export function useSetup(tick?: unknown) {
+  const [left, setLeft] = useState<[string, string][] | null>(null);
+  useEffect(() => { let live = true; Promise.all([api.get<{ value: unknown }>("/v1/settings/brain"), api.get<Order[]>("/v1/orders"), api.get<{ value: string[] | null }>("/v1/settings/mcp_use"), api.get<Account[]>("/v1/accounts")]).then(([b, o, m, a]) => { if (!live) return;
+    const todo: [string, string, boolean][] = [["Connect your AI", "brain", !!b.value], ["Place a paper trade", "ideas", o.some((x) => x.state === "filled")], ["Connect a real broker", "brokers", !!m.value?.length || a.some((x) => x.kind !== "paper" && x.tradable)]];
+    setLeft(todo.filter((x) => !x[2]).map(([t, k]) => [t, k])); }).catch(() => {}); return () => { live = false; }; }, [tick]);
+  return left;
+}
+
+export function Settings({ tab, setTab, onClose, user, theme, setTheme, onSignOut, go, needChart }: {
+  tab: string; setTab: (t: string) => void; onClose: () => void; user: User; theme: string; setTheme: (t: string) => void; onSignOut: () => void; go: Go; needChart: () => void;
 }) {
-  const [ver, setVer] = useState("");
-  useEffect(() => { window.nova.version().then(setVer).catch(() => {}); }, []);
-  const title = [...NAV, ...NAV2].find(([k]) => k === tab)?.[1] ?? "Settings";
+  const [ver, setVer] = useState(""), [q, setQ] = useState(""), page = ALL.find((x) => x.id === tab), todo = useSetup(tab), box = useRef<HTMLInputElement>(null);
+  useEffect(() => { window.nova.version().then(setVer).catch(() => {}); needChart(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const s = q.trim().toLowerCase(), open = (id: string) => { setQ(""); setTab(id); }, hit = (x: Page) => !s || `${x.label} ${x.note} ${x.words}`.toLowerCase().includes(s), found = ALL.filter(hit);
+  const head = <div className="shead"><label className="find2"><Ic n="research" s={17} w={2} /><input ref={box} autoFocus={!page} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && s && found[0]) open(found[0].id); }} placeholder="Search settings" aria-label="Search settings" /></label><button className="ib" onClick={onClose} aria-label="Close settings"><Ic n="x" /></button></div>;
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label="Settings">
-        <nav className="mnav">
-          <h5>SETTINGS</h5>
-          {NAV.map(([k, l, d]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{ic(d)}{l}</button>)}
-          <h5>ACCOUNT</h5>
-          {NAV2.map(([k, l, d]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{ic(d)}{l}</button>)}
-          <div className="foot"><span>Nova v{ver}</span><span className="pill acc">Paper</span></div>
-        </nav>
-        <div className="mbody">
-          <button className="ib close" onClick={onClose} aria-label="Close settings">{ic("M6 6l12 12M18 6L6 18")}</button>
-          <h2 className="t">{title}</h2>
-          {tab === "general" && <General theme={theme} setTheme={setTheme} />}
-          {tab === "brain" && <Brain />}
-          {tab === "research" && <Research />}
-          {tab === "brokers" && <Brokers openMcp={() => setTab("tools")} />}
-          {tab === "tools" && <Mcp />}
-          {tab === "skills" && <Skills />}
-          {tab === "notifications" && <Notifications />}
+      {!page || s ? <div className="sall" role="dialog" aria-modal="true" aria-label="Settings">{head}
+        {!s && !!todo?.length && <section className="setup"><h3>Finish setting up</h3><div>{todo.map(([t, k]) => <button key={t} onClick={() => (k === "ideas" ? go("orders") : open(k))}><i />{t}<Ic n="arrow" s={14} w={2} /></button>)}</div></section>}
+        {SETS.map(([t, m]) => { const k = m.filter(hit); return k.length ? <section key={t}><h3>{t}</h3><div className="sgrid">{k.map((x) => <button key={x.id} onClick={() => open(x.id)}><span className="bx"><Ic n={x.icon} /></span><span><b>{x.label}</b><small>{x.note}</small></span></button>)}</div></section> : null; })}
+        {!found.length && <p className="mut" style={{ padding: "18px 12px" }}>Nothing found for "{q}".</p>}</div>
+      : <div className="sone" role="dialog" aria-modal="true" aria-label={`Settings, ${page.label}`}>{head}<div className="sbody">
+        <nav aria-label="Settings">{SETS.map(([t, m]) => <div key={t}><h3>{t}</h3>{m.map((x) => <button key={x.id} className={x.id === tab ? "on" : ""} aria-current={x.id === tab || undefined} onClick={() => open(x.id)}><Ic n={x.icon} s={17} />{x.label}</button>)}</div>)}</nav>
+        <div className="mbody" key={tab}><h2 className="t">{page.label}</h2><p className="mut lead">{page.note}</p>
           {tab === "account" && <AccountTab user={user} onSignOut={onSignOut} ver={ver} />}
-          {tab === "privacy" && <Privacy />}
-        </div>
-      </div>
+          {tab === "look" && <General theme={theme} setTheme={setTheme} />}
+          {tab === "alerts" && <Notifications />}
+          {tab === "brain" && <Brain />}
+          {tab === "voice" && <Voice />}
+          {tab === "you" && <Skills />}
+          {tab === "brokers" && <Accounts />}
+          {tab === "limits" && <SafetyLimits />}
+          {tab === "strategies" && <Strategies />}
+          {tab === "chart" && <ChartSettings />}
+          {tab === "tools" && <><Mcp /><NovaMcp /></>}
+          {tab === "data" && <><Research /><ChartData go={go} /><Privacy /></>}
+        </div></div></div>}
     </div>
   );
 }
@@ -70,12 +77,12 @@ function General({ theme, setTheme }: { theme: string; setTheme: (t: string) => 
   return (
     <>
       <Group title="Appearance">
-        <Row t="Theme" d="Light is warm paper. Dark is soft charcoal."><ThemeSwitch theme={theme} setTheme={setTheme} /></Row>
-        <Row t="Zoom" d="Make text and controls bigger or smaller."><Select label="Zoom" value={zoom} onChange={setZoom} options={["90", "100", "110", "125"].map((z) => ({ value: z, label: `${z}%` }))} /></Row>
+        <Row t="Theme" ><ThemeSwitch theme={theme} setTheme={setTheme} /></Row>
+        <Row t="Size" d="Make text and buttons bigger or smaller"><Select label="Size" value={zoom} onChange={setZoom} options={["90", "100", "110", "125"].map((z) => ({ value: z, label: `${z}%` }))} /></Row>
         <Row t="Language" d="More languages later."><Select label="Language" value="en" onChange={() => {}} disabled options={[{ value: "en", label: "English" }]} /></Row>
       </Group>
       <Group title="Shortcuts">
-        <Row t="Hide or show the sidebar"><span className="pill">⌘ \</span></Row>
+        <Row t="Hide or show Nova"><span className="pill">⌘ \</span></Row>
         <Row t="Open settings"><span className="pill">⌘ ,</span></Row>
         <Row t="Close this window"><span className="pill">Esc</span></Row>
       </Group>
@@ -113,9 +120,9 @@ function Voice() {
   const size = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
   const cur = list.some((v) => v.voiceURI === name) ? name : list[0]?.voiceURI ?? "";
   return (
-    <Group title="Voice">
-      <Row t="Voice mode" d="Nova reads its answers aloud in Talk. Long answers are cut short."><Toggle on={on} onChange={(v) => { setOn(v); setVoiceOn(v); }} label="Voice mode" /></Row>
-      {st && !have && <Row t="Nova's own voice" d={st.busy ? `Downloading. ${size(st.got)} of ${size(all)}.` : st.error ?? `Sounds natural and hears you in Talk and on the chart. ${size(st.left)}, downloaded once. It runs on this Mac, so your voice never leaves it.`}>
+    <Group title="Talking and listening">
+      <Row t="Voice mode" d="Nova reads its answers aloud. Long answers are cut short."><Toggle on={on} onChange={(v) => { setOn(v); setVoiceOn(v); }} label="Voice mode" /></Row>
+      {st && !have && <Row t="Nova's own voice" d={st.busy ? `Downloading. ${size(st.got)} of ${size(all)}.` : st.error ?? `Sounds natural and hears you. ${size(st.left)}, downloaded once. It runs on this Mac, so your voice never leaves it.`}>
         <button className="btn primary" onClick={async () => { await api.post(st.busy ? "/v1/voice/stop" : "/v1/voice/download").catch(() => {}); look(); }}>{st.busy ? "Stop" : st.error ? "Try again" : "Download"}</button></Row>}
       {st?.voice && <Row t="Nova's voice" d="Made on this Mac. Works offline. Voice by Supertone (OpenRAIL-M: not for deceiving people or breaking the law). Listening by NVIDIA Parakeet (CC BY 4.0).">
         <button className="btn" onClick={() => say("Hey, I'm Nova. Let's look at the chart together, and I'll show you what I see.")}>Play</button>
@@ -124,7 +131,7 @@ function Voice() {
         <button className="btn" disabled={!list.length} onClick={() => say("Hi, I'm Nova. Your portfolio is on track today.")}>Play</button>
         <Select label={st?.voice ? "Mac voice" : "Nova's voice"} value={cur} disabled={!list.length} onChange={(v) => { setName(v); localStorage.setItem("voice.name", v); }} options={list.length ? list.map((v) => ({ value: v.voiceURI, label: v.name.replace(/ \(English.*\)$/, ""), note: ACCENT[v.lang] ?? v.lang })) : [{ value: "", label: "No voices found" }]} /></Row>}
       <Row t="Speed"><Select label="Speed" value={rate} onChange={(v) => { setRate(v); localStorage.setItem("voice.rate", v); }} options={SPEEDS} /></Row>
-      <Row t="Talk to Nova by voice" d="Press the red microphone in Talk or on the chart, or hold Space while you speak."><span className="pill">On this Mac</span></Row>
+      <Row t="Talk to Nova by voice" d="Press the red microphone, or hold Space while you speak."><span className="pill">On this Mac</span></Row>
     </Group>
   );
 }
@@ -155,11 +162,10 @@ function Brain() {
       <Group title="Brain">
         <Row t="AI" d={b ? `Nova thinks with ${name}.` : "Pick the AI Nova thinks with."}>{b && <button className="btn" onClick={() => { setChange(!change); setNext(null); }}>{change ? "Close" : "Change"}</button>}</Row>
         {open && cur.data && <div className="bp-wrap"><BrainPicker start={b?.kind} onPick={setNext} /><div className="row" style={{ justifyContent: "flex-end", marginTop: 14 }}><button className="btn primary" disabled={!next} onClick={use}>Use this AI</button></div></div>}
-        {b && <Row t="Model" d="Used when you talk to Nova. You can also switch it in Talk."><ModelSelect key={`${b.kind}${b.provider}`} /></Row>}
+        {b && <Row t="Model" d="Used every time you ask Nova something"><ModelSelect key={`${b.kind}${b.provider}`} /></Row>}
         {b?.kind === "key" && <Row t="Your key" d="Locked with the macOS Keychain. Only Nova on this Mac can read it."><button className="btn" onClick={async () => { try { await window.nova.dropKey(b.provider!); cur.reload(); provs.reload(); } catch (e) { setErr(errCode(e).message); } }}>Remove key</button></Row>}
         <Row t="Orders always need your click" d="Nova can only suggest. This is set in code, not in prompts."><span className="pill up">Always on</span></Row>
       </Group>
-      <Voice />
       {b?.kind === "claude-code" && <ClaudeExtras gone={() => { cur.reload(); setTest(null); }} />}
     </>
   );
@@ -186,9 +192,9 @@ function ClaudeExtras({ gone }: { gone: () => void }) {
 function Research() {
   return (
     <>
-      <p className="mut lead">Nova cannot read any of these yet. Until one is connected, Research and the ideas run on sample data.</p>
-      <Group title="Sources">
-        {[["Nova Research", "Filings and news, built in"], ["Alpha Vantage", "Prices and news, needs an API key"], ["Financial Modeling Prep", "Price targets and ratings, needs an API key"]].map(([a, b]) => <Row key={a} t={a} d={b}><span className="pill">Not ready yet</span></Row>)}
+      <Group title="Research sources">
+        <Row t="Prices, news and company facts" d="Live from Yahoo, Nasdaq and others. No key needed. Your holdings and ideas are still samples."><span className="pill up">Working</span></Row>
+        {[["Alpha Vantage", "Prices and news, needs an API key"], ["Financial Modeling Prep", "Price targets and ratings, needs an API key"]].map(([a, b]) => <Row key={a} t={a} d={b}><span className="pill">Not ready yet</span></Row>)}
       </Group>
     </>
   );
@@ -287,42 +293,64 @@ function Mcp() {
   );
 }
 
-function Brokers({ openMcp }: { openMcp: () => void }) {
-  const [main, setMain] = useState<string | null>(null);
+function Accounts() {
+  const [main, setMain] = useState<string | null>(null), links = useBrokers(), [connect, setConnect] = useState<string | null>(null);
   useEffect(() => { api.get<{ value: string | null }>("/v1/settings/main_broker").then((r) => setMain(r.value)).catch(() => {}); }, []);
   const pickMain = (id: string) => { setMain(id); api.put("/v1/settings/main_broker", { value: id }).catch(() => {}); };
-  const accts = useData<Account[]>("/v1/accounts");
-  const open = (accts.data ?? []).filter((a) => a.tradable);
-  const current = open.find((a) => a.id === main)?.id ?? open[0]?.id;
-  const lim = useData<Limits>("/v1/limits");
-  const [l, setL] = useState<Limits | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const accts = useData<Account[]>("/v1/accounts"), all = accts.data ?? [], open = all.filter((a) => a.tradable), current = open.find((a) => a.id === main)?.id ?? open[0]?.id;
+  return <><Group title="Accounts">{all.map((a) => <Row key={a.id} t={a.label} d={`${a.kind === "paper" ? "Practice money" : a.broker} · ${a.base_ccy}`}>{!a.tradable ? <span className="pill">Never traded</span> : a.id === current ? <span className="pill acc">Ideas go here</span> : <button className="btn" onClick={() => pickMain(a.id)}>Use for ideas</button>}</Row>)}</Group>
+    <section className="sgroup"><div className="lab">Real brokers</div><div className="card slist"><BrokerRows links={links} connect={setConnect} /></div></section><p className="mut">Nova only reads real accounts. Trading stays on paper for now.</p>
+    {connect && <Connect id={connect} links={links} close={() => setConnect(null)} />}</>;
+}
+
+function SafetyLimits() {
+  const lim = useData<Limits>("/v1/limits"), [l, setL] = useState<Limits | null>(null), [msg, setMsg] = useState<string | null>(null), [ask, setAsk] = useState(false);
   useEffect(() => { if (lim.data) setL(lim.data); }, [lim.data]);
-  const [ask, setAsk] = useState(false);
-  const keys = Object.keys(l ?? {}) as (keyof Limits)[];
-  const changed = !!l && !!lim.data && keys.some((k) => l[k] !== lim.data![k]), loosens = !!l && !!lim.data && keys.some((k) => l[k] > lim.data![k]);
+  const keys = Object.keys(l ?? {}) as (keyof Limits)[], changed = !!l && !!lim.data && keys.some((k) => l[k] !== lim.data![k]), loosens = !!l && !!lim.data && keys.some((k) => l[k] > lim.data![k]);
   async function save() {
     if (loosens && !ask) { setAsk(true); return; }
     try { await api.put("/v1/limits", { ...l, confirmed: loosens }); setAsk(false); setMsg("Saved"); lim.reload(); } catch (e) { setMsg(cleanErr(e)); }
   }
-  return (
-    <>
-      <Group title="Accounts">
-        {open.map((a) => (
-          <Row key={a.id} t={a.label} d={`${a.kind === "paper" ? "Practice money" : a.broker} · ${a.base_ccy}`}>
-            {a.id === current ? <span className="pill up">Ideas go here</span> : <button className="btn" onClick={() => pickMain(a.id)}>Use for ideas</button>}
-          </Row>))}
-        <Row t="Your real broker" d="Let Nova look at IBKR, INDmoney, Zerodha or Dhan. Trading stays on paper for now."><button className="btn" onClick={openMcp}>Connect</button></Row>
-      </Group>
-      <Group title="Your goal"><Row t="Long-term goal" d="Scroll to pick what you want to reach. Home shows how far you are."><GoalSaver /></Row></Group>
-      {l && <Group title="Safety limits">
-        <LimitSliders value={l} onChange={(x) => { setL(x); setAsk(false); setMsg(null); }} />
-        <div className={"srow" + (ask ? " ask" : "")}><span className={ask ? "" : "mut"} role="status">{ask ? "This lets Nova take more risk than before. Save it anyway?" : msg ?? "Checked in code before every order. Nova cannot change them."}</span>
-          {changed && <button className="btn" onClick={() => { setL(lim.data); setAsk(false); }}>Undo</button>}
-          {changed && <button className="btn primary" onClick={save}>{ask ? "Yes, save" : "Save"}</button>}</div>
-      </Group>}
-    </>
-  );
+  return <>{lim.error && <p className="err" role="alert">{lim.error}</p>}{l && <Group title="Limits"><LimitSliders value={l} onChange={(x) => { setL(x); setAsk(false); setMsg(null); }} />
+      <div className={"srow" + (ask ? " ask" : "")}><span className={ask ? "" : "mut"} role="status">{ask ? "This lets Nova take more risk than before. Save it anyway?" : msg ?? "Checked in code before every order. Nova cannot change them."}</span>
+        {changed && <button className="btn" onClick={() => { setL(lim.data); setAsk(false); }}>Undo</button>}{changed && <button className="btn primary" onClick={save}>{ask ? "Yes, save" : "Save"}</button>}</div></Group>}
+    <Group title="Goal"><Row t="Long-term goal" d="Scroll to pick what you want to reach. Portfolio shows how far you are."><GoalSaver /></Row></Group></>;
+}
+
+type Strat = { id: string; name: string; kind: string; rule: string; trust: number };
+function Strategies() {
+  const list = useData<Strat[]>("/v1/strategies"), [off, setOff] = useState<string[]>([]), [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.get<{ value: string[] | null }>("/v1/settings/ideas_off").then((r) => setOff(r.value ?? [])).catch(() => {}); }, []);
+  const flip = async (id: string, on: boolean) => { const was = off, next = on ? off.filter((x) => x !== id) : [...off, id]; setOff(next); setErr(null); try { await api.put("/v1/settings/ideas_off", { value: next }); } catch (e) { setOff(was); setErr(cleanErr(e)); } };
+  return <>{(err ?? list.error) && <p className="err" role="alert">{err ?? list.error}</p>}
+    <Group title="Send me ideas from">{(list.data ?? []).filter((x) => x.kind === "signal").map((x) => <Row key={x.id} t={x.name} d={`${x.rule}${x.trust < 2 ? " Still being tested." : ""}`}><Toggle label={x.name} on={!off.includes(x.id)} onChange={(v) => flip(x.id, v)} /></Row>)}</Group>
+    <Group title="Safety">{(list.data ?? []).filter((x) => x.kind === "rule").map((x) => <Row key={x.id} t={x.name} d={x.rule}><span className="pill up">Always on</span></Row>)}</Group>
+    <p className="mut">Switching one off hides its waiting ideas. What you already approved stays.</p></>;
+}
+
+const Wait = () => <p className="mut" role="status">Opening the chart…</p>;
+function ChartSettings() {
+  const { p, set } = usePrefs(); if (!p) return <Wait />;
+  const T = (t: string, k: PrefKey, on: boolean, d?: string) => <Row t={t} d={d}><Toggle label={t} on={on} onChange={(v) => set(k, v)} /></Row>;
+  return <><Group title="Candles"><Row t="Chart type" d="For the chart you had open last"><Select label="Chart type" value={p.type} onChange={(v) => set("type", v)} options={p.types} /></Row>
+      <Row t="Colours" d="Up and down">{p.custom && <button className="btn" onClick={() => set("colours")}>Reset</button>}<input type="color" className="swatch" aria-label="Colour for up" value={p.up.toLowerCase()} onChange={(e) => set("up", e.target.value)} /><input type="color" className="swatch" aria-label="Colour for down" value={p.down.toLowerCase()} onChange={(e) => set("down", e.target.value)} /></Row></Group>
+    <Group title="Time and space"><Row t="Chart time"><Select label="Chart time" value={p.zones.some((z) => z.value === p.tz) ? p.tz : "exchange"} onChange={(v) => set("tz", v)} options={p.zones} /></Row>
+      <Row t="Empty space on the right" d="Room to draw ahead"><Select label="Empty space on the right" value={String(p.future)} onChange={(v) => set("future", Number(v))} options={[...new Set([0, 10, 20, 50, 100, 200, p.future])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n ? `${n} bars` : "None" }))} /></Row>{T("Range buttons", "ranges", p.ranges, "1D to All, under the chart")}</Group>
+    <Group title="Marks on the chart">{T("Earnings", "earnings", p.earnings)}{T("Dividends", "dividends", p.dividends)}{T("Stock splits", "splits", p.splits)}</Group>
+    <Group title="Lists">{T("Company logos", "logos", p.logos, "From Financial Modeling Prep, which sees only the ticker")}</Group></>;
+}
+
+function NovaMcp() {
+  const { p, set } = usePrefs(), [done, setDone] = useState(false); if (!p || p.mcp == null) return null;
+  return <Group title="Other apps can use Nova"><Row t="Nova MCP" d="Lets Claude Code or Codex look at your open charts. It cannot trade or see your portfolio."><Toggle label="Nova MCP" on={p.mcp} onChange={(v) => set("mcp", v)} /></Row>
+    {p.mcpText && <Row t="Setup text" d="Paste it into the MCP settings of your AI app"><button className="btn" onClick={() => navigator.clipboard.writeText(p.mcpText!).then(() => { setDone(true); setTimeout(() => setDone(false), 1800); }, () => {})}>{done ? "Copied" : "Copy"}</button></Row>}</Group>;
+}
+
+function ChartData({ go }: { go: Go }) {
+  const { p, set } = usePrefs(), [sure, setSure] = useState(false); if (!p) return <Wait />;
+  return <>{p.history && <Group title="Chart history"><Row t="Download older prices by itself" d="Big downloads ask first"><Toggle label="Download older prices by itself" on={p.history.auto} onChange={(v) => set("historyAuto", v)} /></Row>
+      <Row t="Space on this Mac" d={sure ? "Delete all older prices? They can be downloaded again." : `${p.history.used} used`}>{sure ? <><button className="btn" onClick={() => setSure(false)}>Keep</button><button className="btn" onClick={() => { set("historyDelete"); setSure(false); }}>Yes, delete</button></> : <><button className="btn" onClick={() => setSure(true)}>Delete all</button><Select label="Space on this Mac" value={String(p.history.cap)} onChange={(v) => set("historyCap", Number(v))} options={[...new Set([...p.history.caps, p.history.cap])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: `${n} GB` }))} /></>}</Row></Group>}
+    <Group title="Backup"><Row t="Your setups" d="Layouts, watchlists, drawings and scripts in one file"><button className="btn" onClick={() => go("chart", { act: "settings" })}>Import</button><button className="btn" onClick={() => set("export")}>Export</button></Row></Group></>;
 }
 
 const EXAMPLES: [string, string][] = [
@@ -342,8 +370,7 @@ function Skills() {
   const save = async () => { try { await api.put("/v1/settings/system_prompt", { value: v }); setMsg("Saved"); } catch (e) { setMsg(cleanErr(e)); } };
   return (
     <>
-      <p className="mut lead">Tell Nova about you once, and it remembers in every chat.</p>
-      <Group title="About you">
+      <Group title="Tell Nova once. It remembers in every chat.">
         <textarea className="instr" value={v} onChange={(e) => edit(e.target.value)} placeholder="Write in your own words, or add an example below." aria-label="Your instructions" rows={7} />
         <div className="srow"><span className="mut" role="status">{msg || "These can't change your safety limits."}</span><button className="btn primary" onClick={save}>Save</button></div>
       </Group>

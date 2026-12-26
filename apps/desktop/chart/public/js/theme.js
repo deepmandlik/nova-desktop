@@ -6,24 +6,24 @@ import { setChartPalette } from './chart-view.js';
 import { setTrendColors } from './indicators.js';
 import { t } from './i18n.js';
 
+// Dark mode has one soft grey for every theme, the same as the app around the chart. Only the accent and the candles differ.
+const SOFT = {
+  bg: '#1E1E1E', panel: '#262626', border: '#363636', text: '#F4F4F4', muted: '#A8A8A8',
+  chartBg: '#1E1E1E', grid: '#282828', scaleText: '#B4B4B4', crosshair: '#8A8A8A',
+};
+
 export const PRESETS = {
   nova: {
     name: 'Nova',
-    dark: {
-      accent: '#B9A2FF', bg: '#141414', panel: '#1E1E1E', border: '#2C2C2C', text: '#F4F4F4', muted: '#A8A8A8',
-      chartBg: '#141414', grid: '#1F1F1F', scaleText: '#B4B4B4', crosshair: '#8A8A8A', up: '#089981', down: '#F23645',
-    },
+    dark: { ...SOFT, accent: '#8AB4F8', up: '#089981', down: '#F23645' },
     light: {
-      accent: '#0E4A43', bg: '#FFFFFF', panel: '#FFFFFF', border: '#E8E4DC', text: '#1C1B19', muted: '#625F59',
-      chartBg: '#FFFFFF', grid: '#F3F0EA', scaleText: '#3A3834', crosshair: '#8C887F', up: '#089981', down: '#F23645',
+      accent: '#2962D9', bg: '#FCFCFD', panel: '#FFFFFF', border: '#E1E4E9', text: '#16181D', muted: '#5C626D',
+      chartBg: '#FCFCFD', grid: '#EEF0F3', scaleText: '#3A3F48', crosshair: '#8B919C', up: '#089981', down: '#F23645',
     },
   },
   crimson: {
     name: t('theme.preset.crimson'),
-    dark: {
-      accent: '#E5484D', bg: '#0F0F11', panel: '#17171A', border: '#26262B', text: '#E4E1E1', muted: '#8D898B',
-      chartBg: '#0F0F11', grid: '#1B1B1F', scaleText: '#A8A4A6', crosshair: '#77737A', up: '#089981', down: '#F23645',
-    },
+    dark: { ...SOFT, accent: '#E5484D', up: '#089981', down: '#F23645' },
     light: {
       accent: '#D93A40', bg: '#FCFBFB', panel: '#FFFFFF', border: '#E8E4E4', text: '#1C1A1B', muted: '#77717A',
       chartBg: '#FFFFFF', grid: '#F1EEEE', scaleText: '#1C1A1B', crosshair: '#9A949A', up: '#089981', down: '#F23645',
@@ -31,10 +31,7 @@ export const PRESETS = {
   },
   ember: {
     name: t('theme.preset.ember'),
-    dark: {
-      accent: '#F2A33A', bg: '#0F1012', panel: '#16181B', border: '#24272B', text: '#D9D5CD', muted: '#8E8A82',
-      chartBg: '#0F1012', grid: '#1A1C1F', scaleText: '#A9A49B', crosshair: '#7A766F', up: '#089981', down: '#F23645',
-    },
+    dark: { ...SOFT, accent: '#F2A33A', up: '#089981', down: '#F23645' },
     light: {
       accent: '#E08D2A', bg: '#FCFBF8', panel: '#FFFFFF', border: '#E7E2D8', text: '#1E1B17', muted: '#7A746A',
       chartBg: '#FCFBF8', grid: '#F0EDE6', scaleText: '#1E1B17', crosshair: '#9A948A', up: '#089981', down: '#F23645',
@@ -42,10 +39,7 @@ export const PRESETS = {
   },
   dusk: {
     name: t('theme.preset.dusk'),
-    dark: {
-      accent: '#9D8CFB', bg: '#100F1A', panel: '#171627', border: '#26243C', text: '#E8E6F5', muted: '#8B88A8',
-      chartBg: '#100F1A', grid: '#1A1929', scaleText: '#ABA8C4', crosshair: '#77739A', up: '#089981', down: '#F23645',
-    },
+    dark: { ...SOFT, accent: '#9D8CFB', up: '#089981', down: '#F23645' },
     light: {
       accent: '#6B57E6', bg: '#F8F7FD', panel: '#FFFFFF', border: '#E3E0F2', text: '#1B1830', muted: '#6E6A8C',
       chartBg: '#F8F7FD', grid: '#EEECF7', scaleText: '#1B1830', crosshair: '#9893B5', up: '#089981', down: '#F23645',
@@ -53,10 +47,7 @@ export const PRESETS = {
   },
   signal: {
     name: t('theme.preset.signal'),
-    dark: {
-      accent: '#B5F23D', bg: '#0A0C0B', panel: '#111412', border: '#202622', text: '#E3EAE4', muted: '#7E8A81',
-      chartBg: '#0A0C0B', grid: '#141815', scaleText: '#A3AEA6', crosshair: '#6E7A71', up: '#089981', down: '#F23645',
-    },
+    dark: { ...SOFT, accent: '#B5F23D', up: '#089981', down: '#F23645' },
     light: {
       accent: '#4D7C0F', bg: '#F7F9F6', panel: '#FFFFFF', border: '#DCE3DB', text: '#131A14', muted: '#68736A',
       chartBg: '#F7F9F6', grid: '#ECF0EB', scaleText: '#131A14', crosshair: '#8E988F', up: '#089981', down: '#F23645',
@@ -64,10 +55,7 @@ export const PRESETS = {
   },
   ink: {
     name: t('theme.preset.ink'),
-    dark: {
-      accent: '#FF6B4A', bg: '#111111', panel: '#181818', border: '#2A2A2A', text: '#EDEDED', muted: '#8F8F8F',
-      chartBg: '#111111', grid: '#1B1B1B', scaleText: '#AAAAAA', crosshair: '#777777', up: '#EDEDED', down: '#FF6B4A',
-    },
+    dark: { ...SOFT, accent: '#FF6B4A', up: '#EDEDED', down: '#FF6B4A' },
     light: {
       accent: '#F2542D', bg: '#FFFFFF', panel: '#FAFAFA', border: '#E6E6E6', text: '#111111', muted: '#777777',
       chartBg: '#FFFFFF', grid: '#F2F2F2', scaleText: '#111111', crosshair: '#999999', up: '#111111', down: '#F2542D',

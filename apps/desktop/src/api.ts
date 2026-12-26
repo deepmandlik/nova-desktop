@@ -25,6 +25,7 @@ declare global {
       retry: () => Promise<{ ok: boolean; error: string | null }>;
       log: () => Promise<string>;
       onEngineLost: (cb: (msg: string) => void) => () => void;
+      onKey: (cb: (k: "new" | "close" | "next" | "prev") => void) => () => void;
       dev: boolean;
     };
   }

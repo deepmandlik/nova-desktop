@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.0.12 — 2026-12-26
+- New look: one window with tabs along the top instead of the sidebar. Open charts, companies and pages side by side, drag them into order, and find any page or stock with +
+- New logo, also in the Dock: an orange comet on white. The same comet is Nova on every page, and it flies over the chart to draw. No purple anywhere
+- Home is Nova and one box: ask, talk, or type a stock
+- Nova sits in a panel on the left of every page (⌘ \), with questions that fit the page you are on
+- Chart layouts: ready ones (Big picture to entry, Day trading, Long term, My watchlist), your own shapes, and saved layouts
+- Company page: live price, chart, key numbers, news, a comparison with similar companies, and Nova's short read
+- Portfolio: value or performance with the drawdown right below it, and your accounts, limits and goal on the right
+- Ideas: a live chart for each idea, what each analyst found, the numbers behind it, and a button to the full chart
+- Research runs on live prices: scores, which stocks move together, month by month returns, four tests on past prices, about 960 companies, sectors and a calendar. The old company pages with sample numbers are gone
+- Brokers: one page to connect and manage accounts
+- Settings in one place with search: 12 short pages, the chart's settings among them, and the setup steps you have left. A dot on the gear shows when something is left
+- Switch off a strategy and it sends no new ideas. The position limit always runs
+- Theme can follow your Mac
+- The chart in dark mode is a softer grey, close to the app around it, instead of near black
+- Drag the chart up and down as well as left and right. "Auto" at the bottom, or a double click on the price scale, fits the prices again
+- Panels under the chart (Strategies, News, Paper trading and the others) have a full size button; Esc brings the chart back
+- When Nova analyses a chart, a glowing line scans the candles first. Then Nova's own pointer draws every average, line, zone and price while it talks. With "Reduce motion" on, the drawings appear at once
+
 ## 0.0.11 — 2026-12-25
 - Chart rebuilt on Wickline (MIT): live prices for US stocks, ETFs, Indian stocks and crypto, with no key. Yahoo prices can be delayed on some exchanges
 - Up to 8 charts at once, charts in their own windows, replay, heatmap, news, a screener for the US and India, paper trading and a strategy tester

@@ -249,14 +249,16 @@ export class Screener {
 
   onKey(e) {
     if (!e.target.closest('.sc-table-wrap') || !this.shown.length) return;
+    if (e.key === 'Enter' && this.selected >= 0) { e.preventDefault(); this.pick(this.selected); return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     e.stopPropagation();
     const next = Math.max(0, Math.min(this.shown.length - 1, this.selected + (e.key === 'ArrowDown' ? 1 : -1)));
-    this.pick(next);
+    this.pick(next, true);
   }
 
-  pick(i) {
+  /** keys: moved here with the arrow keys. As a page of its own (js/nova/shell.js) that only selects, and Enter opens. */
+  pick(i, keys = false) {
     const r = this.shown[i];
     if (!r) return;
     this.selected = i;
@@ -264,6 +266,7 @@ export class Screener {
     this.body.querySelector(`[data-row="${i}"]`)?.scrollIntoView({ block: 'nearest' });
     // Holding an arrow key flips through rows quickly; load the chart once it settles.
     clearTimeout(this.pickTimer);
+    if (keys && document.body.dataset.page) return;
     this.pickTimer = setTimeout(() => this.onPick(`YAHOO:${r.s}`), 120);
   }
 

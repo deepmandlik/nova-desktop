@@ -9,7 +9,7 @@ const BARS = 40;
 export const wave = (levels, n = BARS) => { const last = levels.slice(-n); return Array.from({ length: n }, (_, i) => (i < last.length ? [Math.max(0.12, Math.min(1, last[i])), true] : [0.12, false])); };
 export const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
-export function createListener({ post, toast, canListen, started = () => {} }) {
+export function createListener({ post, toast, canListen, started = () => {}, ended = () => {} }) {
   let now = null; // { target, bar, hold, at, levels, text, timer }
   const targets = [];
 
@@ -23,7 +23,7 @@ export function createListener({ post, toast, canListen, started = () => {} }) {
   }
   function close() {
     const n = now; now = null;
-    clearInterval(n.timer); n.bar.el.remove(); n.target.form.hidden = false;
+    clearInterval(n.timer); n.bar.el.remove(); n.target.form.hidden = false; ended(n.target);
   }
   function start(target, { hold = false } = {}) {
     if (now) return;

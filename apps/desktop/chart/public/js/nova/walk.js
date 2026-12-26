@@ -146,9 +146,9 @@ const WAITING = { average: 'Moving averages', trend: 'Trend', levels: 'Support a
 
 /**
  * The steps, in Nova's own panel. speak(text, next) resolves when Nova has said it (false: it was not said to the end);
- * show(html) fills the panel; put(items) draws; act(id) runs a button at the end.
+ * show(html) fills the panel; put(items, id) draws, and resolves when the drawing is done; end() stops drawing; act(id) runs a button at the end.
  */
-export function createWalk({ el, show, speak, hush, put, act }) {
+export function createWalk({ el, show, speak, hush, put, act, end = () => {} }) {
   let run = 0, on = false, paused = null, list = [], now = 0, title = '', money = String;
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const button = (id, text, cls = '') => `<button type="button" class="tb-btn ${cls}" data-walk="${id}">${text}</button>`;
@@ -167,30 +167,34 @@ export function createWalk({ el, show, speak, hush, put, act }) {
     el.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
   }
   /** Ends the talking. The drawings stay. */
-  function stop() { run++; const p = paused; paused = null; on = false; p?.go(); hush(); }
+  function stop() { run++; const p = paused; paused = null; on = false; p?.go(); hush(); end(); }
   return {
     /** Before the first step: what Nova is getting ready. */
     begin(name, text) { stop(); on = true; list = []; now = 0; title = name; show(`<div class="wk"><h3 class="nv-head">${esc(title)}</h3><p class="nv-busy" role="status"><i class="spinner"></i>${esc(text)}</p></div>`); return run; },
-    fail(me, text) { if (me === run) { on = false; show(`<p class="nv-err" role="alert">${esc(text)}</p>`); } },
+    /** What Nova is doing before the first step. */
+    busy(me, text) { const p = me === run && el.querySelector('.nv-busy'); if (p) p.innerHTML = `<i class="spinner"></i>${esc(text)}`; },
+    fail(me, text) { if (me === run) { on = false; end(); show(`<p class="nv-err" role="alert">${esc(text)}</p>`); } },
     isNow: (me) => me === run,
     /** Goes through the steps, one at a time: draw, say, next. */
     async play(me, name, all, fmt) {
       if (me !== run) return;
       list = all; money = fmt; title = name;
-      for (now = 0; now < list.length; now++) {
-        paint(); put(list[now].items);
+      now = 0;
+      if (paused) { paint(); await paused.done; if (me !== run) return; }
+      for (; now < list.length; now++) {
+        paint(); const drawn = put(list[now].items, list[now].id);
         const read = wait(Math.min(6000, 900 + list[now].say.length * 22)); // time to read it when Nova is muted
         const spoke = await speak(list[now].say, list[now + 1]?.say);
         if (me !== run) return;
-        await (spoke ? wait(250) : read);
+        await Promise.all([spoke ? wait(250) : read, drawn]);
         while (paused && me === run) await paused.done;
         if (me !== run) return;
       }
       on = false; paint();
     },
-    pause() { if (!on || paused || !list.length) return; let go; const done = new Promise((ok) => { go = ok; }); paused = { done, go }; hush(); paint(); },
-    resume() { const p = paused; if (!p) return; paused = null; paint(); p.go(); },
-    skip() { const rest = list.slice(now + 1).flatMap((s) => s.items); stop(); put(rest); now = list.length; paint(); },
+    pause() { if (!on || paused) return; let go; const done = new Promise((ok) => { go = ok; }); paused = { done, go }; hush(); if (list.length) paint(); },
+    resume() { const p = paused; if (!p) return; paused = null; if (list.length) paint(); p.go(); },
+    skip() { const rest = list.slice(now + 1).flatMap((s) => s.items); stop(); put(rest, null); now = list.length; paint(); },
     stop() { if (on) stop(); },
     click(e) {
       const id = e.target.closest('[data-walk]')?.dataset.walk;

@@ -18,6 +18,6 @@ export function installDevShim() {
     onAuthChanged: () => () => {}, signOut: async () => {}, saveKey: (provider: string, key: string) => api("POST", "/v1/brain/key", { provider, key }), dropKey: (provider: string) => api("POST", "/v1/brain/key/forget", { kind: "key", provider }), notify: async () => {}, version: async () => "dev", chart: async () => (import.meta.env.VITE_NOVA_CHART as string | undefined) ?? "http://127.0.0.1:47831",
     boot: async () => (fail === "engine" ? { ok: false, error: "Nova engine did not start" } : { ok: true, error: null }),
     retry: async () => ({ ok: true, error: null }), log: async () => "[engine] dev shim: no log", onEngineLost: () => () => {}, dev: true,
-    listen: async () => { throw new Error("Download Nova's voice first. It also lets Nova hear you."); }, stopListening: async () => {}, onHeard: () => () => {},
+    listen: async () => { throw new Error("Download Nova's voice first. It also lets Nova hear you."); }, stopListening: async () => {}, onHeard: () => () => {}, onKey: () => () => {},
   };
 }

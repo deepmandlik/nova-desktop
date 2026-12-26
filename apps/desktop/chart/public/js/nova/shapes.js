@@ -279,7 +279,7 @@ export const SHAPES = {
     },
   },
   trianglePattern: {
-    label: 'Triangle pattern', points: 4, color: '#9C27B0', stroke: true, icon: ic('M3 18L6 5l5 10 4-7M6 5l15 7L3 18'),
+    label: 'Triangle pattern', points: 4, color: '#2F80ED', stroke: true, icon: ic('M3 18L6 5l5 10 4-7M6 5l15 7L3 18'),
     build: (pen, { P }) => {
       waves(pen, P, 'ABCD');
       if (!P[3]) return;
@@ -291,7 +291,7 @@ export const SHAPES = {
     },
   },
   threeDrives: {
-    label: 'Three drives pattern', points: 7, color: '#9C27B0', stroke: true, icon: ic('M2 20l4-7 3 4 4-8 3 4 5-10'),
+    label: 'Three drives pattern', points: 7, color: '#2F80ED', stroke: true, icon: ic('M2 20l4-7 3 4 4-8 3 4 5-10'),
     build: (pen, { P, pts }) => {
       waves(pen, P, ['', '1', '', '2', '', '3', '']);
       const v = pts.map((p) => p.price);

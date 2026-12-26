@@ -303,11 +303,11 @@ const lower = input('Oversold', 30);
 const r = ta.rsi(close, length);
 plot(r, {
   title: 'RSI',
-  color: r.map((v) => (v > upper ? '#EC5246' : v < lower ? '#34B886' : '#7E57C2')),
+  color: r.map((v) => (v > upper ? '#EC5246' : v < lower ? '#34B886' : '#2F80ED')),
 });
 hline(upper);
 hline(lower);
-fill(upper, lower, { color: 'rgba(126, 87, 194, 0.08)' });
+fill(upper, lower, { color: 'rgba(47, 128, 237, 0.08)' });
 `,
   },
   {
@@ -376,7 +376,7 @@ const exitLevel = input('Sell when RSI reaches', 60);
 const stopLoss = input('Stop loss %', 8, { min: 0, step: 0.5 });
 
 const r = ta.rsi(close, length);
-plot(r, { title: 'RSI', color: '#7E57C2' });
+plot(r, { title: 'RSI', color: '#2F80ED' });
 hline(oversold);
 hline(exitLevel);
 
@@ -439,7 +439,7 @@ const slowLength = input('Slow SMA', 200, { min: 2 });
 const fast = ta.sma(close, fastLength);
 const slow = ta.sma(close, slowLength);
 plot(fast, { title: 'Fast SMA', color: '#FFB300' });
-plot(slow, { title: 'Slow SMA', color: '#7E57C2', width: 2 });
+plot(slow, { title: 'Slow SMA', color: '#2F80ED', width: 2 });
 
 // Enter only on the bar the signal starts: a signal that stays true would stack entries when Pyramiding is raised.
 const above = fast.map((f, i) => f > slow[i]);
@@ -537,7 +537,7 @@ const exitLength = input('Exit SMA', 5, { min: 2 });
 const r = ta.rsi(close, rsiLength);
 const trend = ta.sma(close, trendLength);
 const exitMa = ta.sma(close, exitLength);
-plot(trend, { title: 'Trend SMA', color: '#7E57C2', width: 2 });
+plot(trend, { title: 'Trend SMA', color: '#2F80ED', width: 2 });
 plot(exitMa, { title: 'Exit SMA', color: '#00BCD4' });
 
 // Enter only on the bar the signal starts: a signal that stays true would stack entries when Pyramiding is raised.

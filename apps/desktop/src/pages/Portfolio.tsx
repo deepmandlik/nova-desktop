@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { Account, api, Bench, Limits, NavRow, pct, Position, Summary, Tx, usd, useData } from "../api";
-import { oneCompany } from "../companies";
-import { Stand } from "../components/Nova";
+import { coName, oneCompany } from "../companies";
+import { Accounts } from "../components/Accounts";
+import { StockLogo } from "../components/StockLogo";
+import { Point, ValueChart } from "../components/ValueChart";
+import { Go } from "../tabs";
 import { Select } from "../components/Select";
 import { Performance } from "./Performance";
 import { Trades } from "./Trades";
-import { Header, LineChart, Loading, Seg, Tabs, Tile } from "../components/ui";
+import { Header, LineChart, Loading, Seg, Stats, Tabs, Tile } from "../components/ui";
 
 type T = "overview" | "holdings" | "returns" | "flows" | "trades";
 type R = "1M" | "3M" | "YTD" | "1Y" | "All";
@@ -19,11 +22,9 @@ const NEWS: [string, string, string, string, string][] = [
   ["COST", "Monthly sales up, helped by online orders", "Sales", "up", "2 days ago"],
 ];
 
-function Stat({ t, v, s, tone }: { t: string; v: string; s?: string; tone?: "up" | "down" }) {
-  return <section className="v2card"><span className="v2lbl">{t}</span><span className={"v2big " + (tone ?? "")} style={{ fontSize: 26 }}>{v}</span>{s && <span className="mut" style={{ fontSize: 12.5 }}>{s}</span>}</section>;
-}
-
-export function Portfolio() {
+export function Portfolio({ go, settings }: { go: Go; settings: (t: string) => void }) {
+  const [side, setSide] = useState(() => localStorage.getItem("acc-side") !== "0");
+  const showSide = (v: boolean) => { setSide(v); localStorage.setItem("acc-side", v ? "1" : "0"); };
   const [tab, setTab] = useState<T>("overview");
   const [mode, setMode] = useState<"value" | "perf">("value");
   const [range, setRange] = useState<R>("All");
@@ -49,7 +50,8 @@ export function Portfolio() {
   const lastDate = all[all.length - 1]?.date ?? "";
   const from = { "1M": 21, "3M": 63, "1Y": 252, All: all.length, YTD: all.filter((r) => r.date.slice(0, 4) === lastDate.slice(0, 4)).length }[range];
   const n = all.slice(-from), put = putAll.slice(-from);
-  const navs = n.map((r) => r.nav_per_unit);
+  let top = 0; const drops = all.map((r) => { top = Math.max(top, r.nav_per_unit); return top ? r.nav_per_unit / top - 1 : 0; }).slice(-from);
+  const points: Point[] = n.map((r, i) => ({ date: r.date, value: r.value, put: put[i], you: r.nav_per_unit / n[0].nav_per_unit - 1, bench: bk(r) / (bk(n[0]) || 1) - 1, dd: drops[i] }));
   const ytd = all.slice(Math.max(0, all.findIndex((r) => r.date.slice(0, 4) === lastDate.slice(0, 4)) - 1)); // from the last close of the year before, same as the Performance table
   const ytdR = ytd.length ? ytd[ytd.length - 1].nav_per_unit / ytd[0].nav_per_unit - 1 : 0;
   const ytdB = ytd.length && bk(ytd[0]) ? bk(ytd[ytd.length - 1]) / bk(ytd[0]) - 1 : 0;
@@ -73,47 +75,22 @@ export function Portfolio() {
 
   return (
     <>
-      <Header title="Portfolio"><span className="pill warn">Sample data</span></Header>
-      <Tabs tabs={[["overview", "Overview"], ["holdings", "Holdings"], ["returns", "Performance"], ["flows", "Cash flow"], ["trades", "Trades"]]} value={tab} onChange={setTab}>
-        {(tab === "returns" || (tab === "overview" && mode === "perf")) && <span className="row" style={{ gap: 8 }}><span className="mut" style={{ fontSize: 13 }}>Compare with</span><Select small label="Compare with" value={bench} onChange={pickBench} options={[{ value: "SPY", label: "SPY", note: "S&P 500, 500 large US companies" }, { value: "QQQ", label: "QQQ", note: "Nasdaq 100, mostly tech" }]} /></span>}
-        {tab === "overview" && <Seg items={(["1M", "3M", "YTD", "1Y", "All"] as R[]).map((r) => [r, r])} value={range} onChange={setRange} />}
+      <Tabs title="Portfolio" tabs={[["overview", "Overview"], ["holdings", "Holdings"], ["returns", "Performance"], ["flows", "Cash flow"], ["trades", "Trades"]]} value={tab} onChange={setTab}>
+        <span className="sp" />
+        {(tab === "returns" || (tab === "overview" && mode === "perf")) && <Select small label="Compare with" value={bench} onChange={pickBench} options={[{ value: "SPY", label: "SPY", note: "S&P 500, 500 large US companies" }, { value: "QQQ", label: "QQQ", note: "Nasdaq 100, mostly tech" }]} />}
+        <span className="pill warn">Sample data</span>
+        {tab === "overview" && !side && <button className="btn" onClick={() => showSide(true)}>Accounts</button>}
       </Tabs>
-      <Stand key={tab + "n"} {...({ overview: { act: "stroll", size: 76, x: 47, dx: 150, say: `${d.day_pct >= 0 ? "Up" : "Down"} ${pct(Math.abs(d.day_pct), 2, false)} today` }, holdings: { x: 55 }, returns: { act: "think", x: 55 }, flows: { act: "coin", size: 66, x: 64 }, trades: { x: 63 } } as const)[tab]} />
+      {tab === "overview" ? <div className="pover"><div className="pmid">
+        {bErr && <div className="err" role="alert">{bErr}</div>}
+        <Stats rows={[["Portfolio value", usd(total), `${d.day_pct >= 0 ? "+" : "−"}${pct(Math.abs(d.day_pct), 2, false)} today`], ["Money put in", usd(putIn), `${all.filter((r) => r.net_flow > 0).length + 1} deposits`], ["Gain", `${total >= putIn ? "+" : ""}${usd(total - putIn)}`, "On top of deposits", total >= putIn ? "up" : "down"], ["This year", pct(ytdR), `${bench} ${pct(ytdB)}`, ytdR >= 0 ? "up" : "down"]]} />
+        <div className="cotool"><Seg items={[["value", "Value"], ["perf", "Performance"]]} value={mode} onChange={setMode} /><Seg items={(["1M", "3M", "YTD", "1Y", "All"] as R[]).map((r) => [r, r])} value={range} onChange={setRange} /><span className="sp" /><span className="lg"><i style={{ background: mode === "value" ? "var(--accent)" : "var(--up)" }} />{mode === "value" ? "Value" : "You"}</span><span className="lg"><i className="dash" />{mode === "value" ? "Money put in" : bench}</span></div>
+        <ValueChart rows={points} mode={mode} bench={bench} />
+        <div className="plow"><section><h3>Portfolio news</h3>{NEWS.filter(([k]) => p.some((x) => x.symbol === k)).slice(0, 4).map(([k, h, , , when]) => <button key={k} onClick={() => go("company", { symbol: k, name: coName(k) })}><StockLogo symbol={k} size={26} /><b>{h}</b><small>{when}</small></button>)}</section>
+          <section><h3>Biggest holdings</h3>{[...p].sort((a, b) => b.value - a.value).slice(0, 4).map((x) => <button key={x.account_id + x.symbol} className="num" onClick={() => go("company", { symbol: x.symbol, name: coName(x.symbol) })}><StockLogo symbol={x.symbol} size={26} /><b>{x.symbol}</b><span>{usd(x.value)}</span><small>{pct(x.value / total, 1, false)}</small></button>)}</section></div>
+      </div>{side && <Accounts go={go} d={d} positions={p} close={() => showSide(false)} settings={settings} />}</div> :
       <div className="page" key={tab}>
         {bErr && <div className="err" role="alert">{bErr}</div>}
-        {tab === "overview" && <>
-          <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr 1fr 1fr", gap: 18 }}>
-            <section className="v2card" style={{ background: "var(--hero)", color: "var(--hero-ink)", border: 0 }}><span style={{ fontSize: 13, color: "var(--hero-mut)" }}>Portfolio value</span><span className="v2big">{usd(total)}</span><span style={{ fontSize: 12.5, color: "var(--hero-mut)" }}>{p.length} positions · {usd(d.cash)} cash</span></section>
-            <Stat t="Money put in" v={usd(putIn)} s={`${all.filter((r) => r.net_flow > 0).length + 1} deposits`} />
-            <Stat t="Gain" v={usd(total - putIn)} s="value minus money put in" tone={total >= putIn ? "up" : "down"} />
-            <Stat t="This year" v={pct(ytdR)} s={`${bench} ${pct(ytdB)}`} tone={ytdR >= 0 ? "up" : "down"} />
-          </div>
-          <div className="fill" style={{ display: "grid", gridTemplateColumns: "minmax(0,1.55fr) minmax(0,1fr)", gap: 18 }}>
-            <section className="v2card">
-              <div className="row" style={{ marginBottom: 4 }}>
-                <div style={{ flex: 1 }}><h2 style={{ margin: 0 }}>{mode === "value" ? "Value" : "Performance"}</h2>
-                  <span className="mut" style={{ fontSize: 13 }}>{mode === "value" ? "What your account is worth vs the money you put in" : `Return with deposits removed, vs ${bench}`}</span></div>
-                <Seg items={[["value", "Value"], ["perf", "Performance"]]} value={mode} onChange={setMode} />
-              </div>
-              <div className="row mut" style={{ gap: 16, fontSize: 12.5, margin: "8px 0" }}>
-                {mode === "value" ? <><span className="row" style={{ gap: 6 }}><i className="key" style={{ background: "var(--accent)" }} />Value <b style={{ color: "var(--ink)" }}>{usd(n[n.length - 1]?.value ?? 0)}</b></span>
-                  <span className="row" style={{ gap: 6 }}><i className="key dash" />Money put in <b style={{ color: "var(--ink)" }}>{usd(put[put.length - 1] ?? 0)}</b></span></>
-                  : <><span className="row" style={{ gap: 6 }}><i className="key" style={{ background: "var(--up)" }} />You <b className="up">{pct(navs[navs.length - 1] / navs[0] - 1)}</b></span>
-                  <span className="row" style={{ gap: 6 }}><i className="key dash" />{bench} <b style={{ color: "var(--ink)" }}>{pct(bk(n[n.length - 1]) / (bk(n[0]) || 1) - 1)}</b></span></>}
-              </div>
-              <LineChart height={300} fill series={mode === "value" ? [{ values: n.map((r) => r.value), color: "var(--accent)" }, { values: put, color: "var(--mut)", dash: true }] : [
-                { values: navs.map((v) => v / navs[0] - 1), color: "var(--up)" },
-                { values: n.map((r) => bk(r) / (bk(n[0]) || 1) - 1), color: "var(--mut)", dash: true },
-              ]} />
-            </section>
-            <section className="v2card">
-              <div className="row"><h2 style={{ flex: 1, margin: 0 }}>Portfolio news</h2><span className="pill warn">Sample</span></div>
-              <span className="mut" style={{ fontSize: 13, margin: "3px 0 8px" }}>Only stories about what you hold</span>
-              {NEWS.filter(([k]) => p.some((x) => x.symbol === k)).map(([k, h, tag, t, when]) => (
-                <div key={k} className="newsrow"><Tile symbol={k} size={34} /><div><b>{h}</b><small><span className={"pill " + t}>{k} · {tag}</span>{when}</small></div></div>))}
-            </section>
-          </div>
-        </>}
         {tab === "holdings" && <>
           <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 18 }}>
             <section className="v2card">
@@ -133,7 +110,7 @@ export function Portfolio() {
           <section className="v2card" style={{ padding: "4px 0" }}>
             <table className="t"><thead><tr><th>Symbol</th><th>Account</th><th>Sector</th><th className="r">Qty</th><th className="r">Paid</th><th className="r">Price</th><th className="r">Value</th><th className="r">Weight</th><th className="r">Unrealized</th><th>Nova</th></tr></thead>
               <tbody>{p.map((x) => { const w = x.value / total, over = w > cap && oneCompany(x.symbol, x.sector); const nisa = x.account_id.includes("nisa"); return (
-                <tr key={x.account_id + x.symbol}><td><span className="row" style={{ gap: 10 }}><Tile symbol={x.symbol} size={26} /><b>{x.symbol}</b></span></td><td className="mut">{acctName(x.account_id)}</td><td className="mut">{x.sector}</td>
+                <tr key={x.account_id + x.symbol}><td><span className="row" style={{ gap: 10 }}><Tile symbol={x.symbol} size={26} /><button className="lnk" onClick={() => go("company", { symbol: x.symbol, name: coName(x.symbol) })}><b>{x.symbol}</b></button></span></td><td className="mut">{acctName(x.account_id)}</td><td className="mut">{x.sector}</td>
                   <td className="r">{x.qty}</td><td className="r">{usd(x.avg_cost, 2)}</td><td className="r">{usd(x.last, 2)}</td><td className="r">{usd(x.value)}</td>
                   <td className="r"><span className={over ? "warn" : ""}>{pct(w, 1, false)}</span></td><td className={"r " + (x.pnl >= 0 ? "up" : "down")}>{usd(x.pnl)}</td>
                   <td><span className={"pill " + (nisa ? "" : over ? "warn" : "up")}>{nisa ? "Never traded" : over ? `Over ${cap * 100}% limit` : "Hold"}</span></td></tr>); })}</tbody>
@@ -143,12 +120,7 @@ export function Portfolio() {
         {tab === "returns" && <Performance bench={bench} />}
         {tab === "trades" && <Trades accounts={accts.data ?? []} positions={p} tx={txs} />}
         {tab === "flows" && <>
-          <div className="grid k4">
-            <section className="v2card" style={{ background: "var(--hero)", color: "var(--hero-ink)", border: 0 }}><span style={{ fontSize: 13, color: "var(--hero-mut)" }}>Gain on your money</span><span className="v2big" style={{ fontSize: 26 }}>{total >= putIn ? "+" : "−"}{usd(Math.abs(total - putIn))}</span><span style={{ fontSize: 12.5, color: "var(--hero-mut)" }}>Value {usd(total)} minus money put in</span></section>
-            <Stat t="Money put in" v={usd(putIn)} s={`${all.filter((r) => r.net_flow > 0).length + 1} deposits`} />
-            <Stat t="Dividends received" v={usd(divTotal, 0)} s="after withholding" tone="up" />
-            <Stat t="Fees and costs" v={usd(fees, 0)} s="commissions, data, FX" tone="down" />
-          </div>
+          <Stats rows={[["Gain on your money", `${total >= putIn ? "+" : ""}${usd(total - putIn)}`, `Value ${usd(total)} minus money put in`, total >= putIn ? "up" : "down"], ["Money put in", usd(putIn), `${all.filter((r) => r.net_flow > 0).length + 1} deposits`], ["Dividends received", usd(divTotal, 0), "After withholding", "up"], ["Fees and costs", usd(fees, 0), "Commissions, data, currency", fees > 0 ? "down" : ""]]} />
           <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 18 }}>
             <section className="v2card">
               <h2 style={{ marginTop: 0 }}>Money put in, by quarter</h2>
@@ -177,7 +149,7 @@ export function Portfolio() {
             </section>
           </div>
         </>}
-      </div>
+      </div>}
     </>
   );
 }

@@ -68,7 +68,7 @@ if ta.crossunder(ta.ema(close, 20), ta.ema(close, 50))
 <h4>${t('ed.doc.structure')}</h4>
 <pre>indicator('Name', { overlay: true })   // overlay: on the price chart; false: own pane
 const len = input('Length', 14, { min: 1, max: 200 })
-plot(ta.rsi(close, len), { title: 'RSI', color: '#7E57C2' })</pre>
+plot(ta.rsi(close, len), { title: 'RSI', color: '#2F80ED' })</pre>
 <h4>${t('ed.doc.data')}</h4>
 <p>${t('ed.doc.dataText', { series: codeHtml('open high low close volume time time_utc hl2 hlc3 ohlc4 bar_index') })}</p>
 <h4>${t('ed.doc.inputs')}</h4>

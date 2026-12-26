@@ -13,6 +13,7 @@ import { PriceAxisActions } from './price-axis-actions.js';
 import { alertLineStyle, alertAtCoordinate, ALERT_LINE_ID_PREFIX } from './alert-line-style.js';
 import { EventMarks } from './nova/events.js';
 import { Glide, fixedRange, spanOf } from './nova/steady.js';
+import { freeMove } from './nova/free-move.js';
 import { applyEntryVisibility, isHidden, setHiddenFlag, syncMarkers } from './entry-visibility.js';
 import { closeFibPanel, fibPanelId, openFibPanel } from './fib-panel.js';
 import { closeAvwapPanel, openAvwapPanel, avwapPanelId } from './avwap-panel.js';
@@ -572,6 +573,7 @@ export class ChartView {
       theme: { bg: THEMES[currentTheme].bg, text: THEMES[currentTheme].strong },
       styleFor: (tool) => templates.defaultStyle(tool),
     });
+    this.drawings.timeframe = () => this.state.tf;
     this.countdown = new Countdown(this, { up: CANDLES.up, down: CANDLES.down });
     this.eventMarks = new EventMarks(this);
     this.shade = new BarShade(() => this.sessionShading());
@@ -838,6 +840,9 @@ export class ChartView {
     let down = null;
     this.chartEl.addEventListener('pointerdown', (e) => {
       down = { x: e.clientX, y: e.clientY };
+      // A drag on the chart or on its price scale may stop the prices from fitting themselves: "Auto" shows it.
+      const fits = this.fitsPrices();
+      window.addEventListener('pointerup', () => setTimeout(() => { if (!this.destroyed && this.fitsPrices() !== fits) this.hooks.onScaleMoved?.(this); }), { once: true });
       this.dragged = false;
       if (e.button !== 0) return;
       if (this.alertLineHit(e)?.label) return; // a title click must not begin a co-located drawing drag
@@ -846,7 +851,10 @@ export class ChartView {
       if (this.drawings.tool === 'eraser') { this.rubOut(e, p); return; }
       const pencil = isStroke(this.drawings.tool);
       if (!pencil && !p.pane && this.beginPaperDrag(p, e)) return;
-      if (!(pencil ? this.drawings.beginStroke(p.x, p.y, p.pane) : this.drawings.beginDrag(p.x, p.y, p.pane))) return;
+      if (!(pencil ? this.drawings.beginStroke(p.x, p.y, p.pane) : this.drawings.beginDrag(p.x, p.y, p.pane))) {
+        if (!pencil && !p.pane && this.drawings.tool === 'cursor' && !e.shiftKey && this.bars.length) this.beginFreeMove(p, e);
+        return;
+      }
       this.chart.applyOptions({ handleScroll: false, handleScale: false });
       const move = (ev) => {
         if (!pencil) { const q = this.paneCoords(ev, true, p.pane); if (q) this.drawings.dragMove(q.x, q.y, ev.shiftKey); return; }
@@ -917,7 +925,7 @@ export class ChartView {
     });
 
     const toLatest = this.q('.to-latest');
-    toLatest.addEventListener('click', () => { this.chart.timeScale().scrollToRealTime(); toLatest.hidden = true; });
+    toLatest.addEventListener('click', () => { this.fitPrices(); this.chart.timeScale().scrollToRealTime(); toLatest.hidden = true; });
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       this.glide.moved();
       for (const e of this.live.values()) e.glide?.moved();
@@ -1325,6 +1333,23 @@ export class ChartView {
     if (!ps || !this.state.lockScale || !range) return;
     ps.setAutoScale(false);
     this.setPriceRange(range);
+  }
+
+  /** Drag on the empty chart: also moves the prices up and down (nova/free-move.js). */
+  beginFreeMove(p, e) {
+    freeMove(e, {
+      scale: () => this.main?.priceScale?.(), series: () => this.main, set: (r) => this.setPriceRange(r),
+      y: p.y, height: this.chart.panes()[0].getHeight(), log: this.scaleModeApplied() === 'log', inverted: !!this.state.invertScale,
+    });
+  }
+
+  /** The prices fit themselves to the screen: not moved or stretched by hand, and not locked. */
+  fitsPrices() { return this.main?.priceScale?.()?.options?.().autoScale !== false; }
+
+  /** Another part of the chart is shown: fit its prices again after a move by hand. A lock stays. */
+  fitPrices() {
+    if (!this.state.lockScale) this.main?.priceScale?.()?.setAutoScale(true);
+    this.hooks.onScaleMoved?.(this);
   }
 
   /** Lock/Fit from the Scale menu. Lock freezes the range visible right now. */
@@ -1836,6 +1861,7 @@ export class ChartView {
   focusBars(a, b) {
     const pad = Math.max(10, Math.round((b - a) * 0.6));
     this.viewResetPending = null; // this view replaces the latest-bars one
+    this.fitPrices();
     this.chart.timeScale().setVisibleLogicalRange({ from: a - pad, to: b + pad });
   }
 
@@ -1921,6 +1947,7 @@ export class ChartView {
     if (!id || id === this.state.tf) return null;
     this.range = null; // a range's highlight belongs to the timeframe it was read on
     this.state.tf = id;
+    this.fitPrices();
     const loading = this.load();
     this.hooks.onTimeframe?.(this, id);
     return loading;
@@ -2007,6 +2034,7 @@ export class ChartView {
       const last = this.bars[this.bars.length - 1].time;
       this.chart.timeScale().setVisibleRange({ from: Math.max(target, this.bars[0].time), to: last });
     }
+    this.fitPrices();
     this.range = id;
     this.hooks.onChange?.(this);
   }
@@ -3227,7 +3255,7 @@ export class ChartView {
     const m = this.meta;
     const ticker = this.ticker;
     const named = m.name && m.name !== ticker && this.feed;
-    this.q('.lg-name').textContent = named ? `${ticker} · ${m.name}` : ticker;
+    this.q('.lg-name').innerHTML = `${esc(ticker)}${named ? `<span class="lg-co"> · ${esc(m.name)}</span>` : ''}`; // small charts show the ticker only
     this.q('.lg-meta').textContent = `${this.tf.label} · ${(this.feed && m.exchange) || sourceName(this.state.symbol)}`;
   }
 
