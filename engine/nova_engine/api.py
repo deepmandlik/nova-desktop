@@ -20,6 +20,7 @@ from .models import Models
 from .risk import Limits
 from .seed import seed
 from .service import BENCH, Service
+from .strategies import STRATEGIES
 from .voice import VOICES, Voice
 
 
@@ -271,6 +272,8 @@ def create_app(db_path: str | None = None, token: str | None = None, demo: bool 
             raise HTTPException(422, "The goal needs to be an amount above zero.")
         if key == "benchmark" and value not in BENCH:
             raise HTTPException(422, "Pick SPY or QQQ.")
+        if key == "ideas_off" and not (isinstance(value, list) and {str(x) for x in value} <= {s["id"] for s in STRATEGIES if s["kind"] == "signal"}):
+            raise HTTPException(422, "Only strategies that send signals can be switched off.")
         if key in {"live_mode"} and not body.get("confirmed"):
             raise HTTPException(403, "needs confirmation")
         db.set_setting(key, body.get("value"))

@@ -1,23 +1,19 @@
 import { ReactNode } from "react";
 
-/** Rising line with a dot: steady growth. Black on paper, white on charcoal. */
-export function Logo({ size = 30 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={{ flexShrink: 0, display: "block" }}>
-      <rect width="32" height="32" rx="9" fill="var(--btn)" />
-      <path d="M7 22 L13 16 L17 19 L25 10" fill="none" stroke="var(--btn-ink)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="25" cy="10" r="2.6" fill="var(--btn-ink)" />
-    </svg>
-  );
-}
+export { Logo } from "./Comet";
 
 export function Header({ title, children }: { title: string; children?: ReactNode }) {
   return <header className="head drag"><h1>{title}</h1><div className="row nodrag">{children}</div></header>;
 }
 
-export function Tabs<T extends string>({ tabs, value, onChange, children }: { tabs: [T, string][]; value: T; onChange: (t: T) => void; children?: ReactNode }) {
+/** Numbers in one row, split by thin lines. */
+export function Stats({ rows }: { rows: [label: string, value: string, note?: string, tone?: string][] }) {
+  return <div className="stats">{rows.map(([a, b, c, t]) => <div key={a}><span>{a}</span><b className={t}>{b}</b>{c && <small title={c}>{c}</small>}</div>)}</div>;
+}
+
+export function Tabs<T extends string>({ title, tabs, value, onChange, children }: { title?: string; tabs: [T, string][]; value: T; onChange: (t: T) => void; children?: ReactNode }) {
   return (
-    <div className="tabbar"><div className="tabs" role="tablist">
+    <div className="tabbar">{title && <h1>{title}</h1>}<div className="tabs" role="tablist">
       {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={k === value} className={k === value ? "on" : ""} onClick={() => onChange(k)}>{l}</button>)}
     </div>{children}</div>
   );
@@ -49,7 +45,7 @@ export function ThemeButton({ theme, setTheme }: { theme: string; setTheme: (t: 
 }
 
 export function ThemeSwitch({ theme, setTheme }: { theme: string; setTheme: (t: string) => void }) {
-  const looks: [string, string, string][] = [["light", "Light", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"], ["dark", "Dark", "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"]];
+  const looks: [string, string, string][] = [["light", "Light", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"], ["dark", "Dark", "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"], ["auto", "Same as Mac", "M4 5h16v11H4zM9 20h6M12 16v4"]];
   return <div className="themesw nodrag" role="group" aria-label="Appearance">{looks.map(([k, l, d]) => (
     <button key={k} type="button" aria-pressed={theme === k} onClick={() => setTheme(k)}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>{l}</button>))}</div>;
@@ -84,6 +80,7 @@ export function Spark({ values, color }: { values: number[]; color: string }) {
 const FILES = import.meta.glob<string>("../logos/*.png", { eager: true, query: "?inline", import: "default" });
 const LOGOS = Object.fromEntries(Object.entries(FILES).map(([k, v]) => [k.split("/").pop()!.replace(".png", ""), v]));
 LOGOS.GOOG = LOGOS.GOOGL;
+export const hasLogo = (s: string) => s in LOGOS;
 const WHITE_MARK = new Set(["AAPL", "AMZN", "PLTR", "V", "UNH", "DIS", "NKE", "ABBV", "BA", "CAT", "IBM", "UBER", "ASML", "INTC"]);
 const FULL = new Set(["VOO", "QQQ"]);
 /** The company's logo. A company without one gets a plain tile with its symbol, never a made-up colour. */

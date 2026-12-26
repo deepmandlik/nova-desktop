@@ -34,25 +34,14 @@ export function chartStock(q: string): string | null {
   const m = /\banaly[sz]e\s+(?:the\s+)?([\w&.' -]+?)(?:\s+(?:stock|share|chart|for me|please))*[?.!]*$/i.exec(q);
   return m && m[1].split(/\s+/).length <= 3 ? m[1] : null;
 }
+const tk = (s: string) => s.replace(/^[A-Z]+:/, "").replace(/\.(NS|BO)$/, "");
 export const coName = (s: string) => CO[s]?.name ?? s;
+/** The short name people use: "NVIDIA" for "NVIDIA Corporation". */
+export const plainName = (s: string, long?: string) => (coName(tk(s)) !== tk(s) ? coName(tk(s)) : (long ?? tk(s)).replace(/,? (Inc|Incorporated|Corporation|Corp|Limited|Ltd|Company|Co|plc|N\.V|S\.A|Holdings)\b\.?.*$/i, ""));
 export const isFund = (s: string, sector?: string | null) => sector === "ETF" || !!CO[s]?.kind.startsWith("Fund");
 
 const LEVERAGED = new Set(["TQQQ", "SQQQ", "UPRO", "SPXL", "SOXL", "QLD", "SSO"]);
 /** Holdings the per-stock limit is about. A plain index fund already holds many companies. */
 export const oneCompany = (s: string, sector?: string | null) => LEVERAGED.has(s) || !isFund(s, sector);
 
-/** Sample moves in percent over 1 month, 3 months and 1 year, until a price source is connected. */
-const MOVES: Record<string, [number, number, number]> = { NVDA: [5.9, 14.5, 38.4], AAPL: [-3.4, -5.1, 6.2], LLY: [3.4, 11.2, 24.8], COST: [1.8, -2.4, 9.7], JPM: [2, 7.9, 21.3], AMD: [13.7, 9.8, -6.3], MSFT: [2.2, 5.4, 18.4], XOM: [-4.2, -7.8, -9.6], AVGO: [5.5, 16.1, 52.7], V: [1.9, 4.4, 15.2],
-  MA: [2.4, 5.8, 17.9], GOOGL: [4.1, 12.6, 31.5], JNJ: [3.4, 2.7, 8.1], KO: [3.1, 1.9, 12.4], PG: [1.3, -1.8, -3.9], NKE: [-6.7, -11.3, -14.8], DIS: [-2.1, 3.6, 7.5], UNH: [-5.2, -8.9, -22.6], VOO: [1.4, 4.2, 14], SPY: [1.4, 4.2, 14], QQQ: [2.9, 7.1, 20.6], TQQQ: [8.4, 19.6, 48.9] };
-export const change = (s: string, span: number) => { const m = MOVES[s]; if (m) return m[span]; const k = [...s].reduce((a, c) => a * 31 + c.charCodeAt(0), 7 + span * 97) % 997; return Math.round((k / 997 - 0.4) * [90, 200, 500][span]) / 10; };
-
-/** Sample last prices for companies the user does not own. */
-export const PRICE: Record<string, number> = { GOOGL: 192.4, AMZN: 221.6, META: 612.3, TSLA: 338.7, V: 312.5, MA: 528.9, KO: 68.4, JNJ: 158.2, PG: 171.8, NFLX: 905.1, ADBE: 446.2, WMT: 92.7 };
-
-/** Sample dates, always a few days ahead so the demo stays sensible. */
-export const EVENTS: { s: string; t: string; note: string; in: number }[] = [
-  { s: "COST", t: "Costco reports earnings", note: "Watch membership growth", in: 2 }, { s: "VOO", t: "VOO pays its dividend", note: "Goes to your cash", in: 5 },
-  { s: "", t: "US inflation report", note: "Can move the whole market", in: 7 }, { s: "JPM", t: "JPMorgan reports earnings", note: "First big bank each quarter", in: 12 },
-  { s: "MSFT", t: "Microsoft reports earnings", note: "Watch cloud growth", in: 19 }, { s: "", t: "Fed decides on interest rates", note: "Higher rates weigh on growth stocks", in: 26 },
-];
 export const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };

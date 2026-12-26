@@ -554,6 +554,7 @@ export class StrategyTester {
 
   /** Opens the stock of a trade on the chart and moves to the trade once its prices are there. */
   gotoTrade(symbol, from, to) {
+    this.onShowChart?.(); // at full size: the trade is behind this panel
     const v = this.view, t0 = Date.now(), had = v.bars;
     const same = v.state.symbol === symbol;
     if (!same) v.setSymbol(symbol);
@@ -704,6 +705,7 @@ export class StrategyTester {
     }
     const row = e.target.closest('tr[data-ei]');
     if (row && this.view) {
+      this.onShowChart?.();
       const rg = this.shown?.range;
       if (row.dataset.sym) this.gotoTrade(row.dataset.sym, this.shown.times[Number(row.dataset.ei)], this.shown.times[Number(row.dataset.xi)]);
       else if (!rg) this.view.focusBars(Number(row.dataset.ei), Number(row.dataset.xi));

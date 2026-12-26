@@ -7,7 +7,8 @@ import { logoHtml } from './logos.js';
 const short = (v) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 }).format(v);
 const STATE = { REGULAR: 'Market open', PRE: 'Before the market opens', PREPRE: 'Market closed', POST: 'After hours', POSTPOST: 'Market closed', CLOSED: 'Market closed' };
 
-export function initDetails(el, getView) {
+/** company: opens the page about this company (inside the Nova app). */
+export function initDetails(el, getView, company = null) {
   let shown = '', data = null, open = store.get('wlDetails', true), run = 0;
   const draw = () => {
     const v = getView(); if (!v) return;
@@ -18,8 +19,9 @@ export function initDetails(el, getView) {
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 ${open ? '9l6 6 6-6' : '15l6-6 6 6'}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       ${open ? `<div class="wd-body"><p class="wd-price"><b>${esc(q)}</b> <small>${esc(d?.currency || '')}</small><em></em></p>
       ${d ? `<p class="wd-sub">${esc([d.exchange, STATE[d.state]].filter(Boolean).join(' · '))}</p>
-      <h5>Key stats</h5><dl>${row('Next earnings', days == null ? '' : days === 0 ? 'Today' : `In ${days} day${days === 1 ? '' : 's'}`)}${row('Volume', d.volume ? short(d.volume) : '')}${row('Average volume', d.avgVolume ? short(d.avgVolume) : '')}${row('Market value', d.cap ? `${short(d.cap)} ${d.currency}` : '')}${row('Price to earnings', d.pe ? fixed(d.pe, 1) : '')}${row('Dividend yield', d.yield ? `${fixed(d.yield, 2)}%` : '')}${row('52 week range', d.low && d.high ? `${formatNumber(d.low, 2)} – ${formatNumber(d.high, 2)}` : '')}</dl>
-      ${d.perf?.length ? `<h5>Performance</h5><div class="wd-perf">${d.perf.map((p) => `<span class="${p.pct >= 0 ? 'up' : 'down'}"><b>${p.pct >= 0 ? '+' : ''}${fixed(p.pct, 2)}%</b><small>${p.id}</small></span>`).join('')}</div>` : ''}` : ''}</div>` : ''}`;
+      ${company && d.high > d.low && last ? `<div class="wd-year"><i style="left:${Math.max(0, Math.min(100, ((last.close - d.low) / (d.high - d.low)) * 100)).toFixed(1)}%"></i></div><p class="wd-ends"><span>Year low ${formatNumber(d.low, 2)}</span><span>Year high ${formatNumber(d.high, 2)}</span></p>` : ''}
+      <h5>Key stats</h5><dl>${row('Next earnings', days == null ? '' : days === 0 ? 'Today' : `In ${days} day${days === 1 ? '' : 's'}`)}${row('Volume', d.volume ? short(d.volume) : '')}${row('Average volume', d.avgVolume ? short(d.avgVolume) : '')}${row('Market value', d.cap ? `${short(d.cap)} ${d.currency}` : '')}${row('Price to earnings', d.pe ? fixed(d.pe, 1) : '')}${row('Dividend yield', d.yield ? `${fixed(d.yield, 2)}%` : '')}${row('52 week range', !company && d.low && d.high ? `${formatNumber(d.low, 2)} – ${formatNumber(d.high, 2)}` : '')}</dl>
+      ${d.perf?.length ? `<h5>Performance</h5><div class="wd-perf">${d.perf.map((p) => `<span class="${p.pct >= 0 ? 'up' : 'down'}"><b>${p.pct >= 0 ? '+' : ''}${fixed(p.pct, 2)}%</b><small>${p.id}</small></span>`).join('')}</div>` : ''}` : ''}</div>` : ''}${company && open ? '<div class="wd-foot"><button type="button" class="wd-go" data-company>Open company page<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>' : ''}`;
     price();
   };
   const price = () => {
@@ -53,7 +55,7 @@ export function initDetails(el, getView) {
   grip.addEventListener('dblclick', () => { store.set('wlDetailsH', null); store.set('wlDetails', true); if (!open) { open = true; draw(); if (!data) load(); } saved(); });
   grip.addEventListener('keydown', (e) => { const d = { ArrowUp: 30, ArrowDown: -30 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); size(open ? el.offsetHeight + d : d > 0 ? 200 : 0); } });
   window.addEventListener('resize', saved);
-  el.addEventListener('click', (e) => { if (e.target.closest('.wd-head')) { open = !open; store.set('wlDetails', open); draw(); saved(); el.querySelector('.wd-head').focus(); if (open && !data) load(); } });
+  el.addEventListener('click', (e) => { if (e.target.closest('[data-company]')) { company(); return; } if (e.target.closest('.wd-head')) { open = !open; store.set('wlDetails', open); draw(); saved(); el.querySelector('.wd-head').focus(); if (open && !data) load(); } });
   async function load() {
     const { source, ticker } = parseSymbol(shown), me = ++run;
     if (!open || source !== 'YAHOO' || !isServerMode()) return;

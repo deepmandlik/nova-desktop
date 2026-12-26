@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Account, pct, Position, Tx, usd } from "../api";
 import { Select } from "../components/Select";
-import { Seg, Tile } from "../components/ui";
+import { Seg, Tile, Stats } from "../components/ui";
 
 export type Trip = { acct: string; sym: string; name: string; from: string; buy: number; to: string; sell: number; strat: string; v: number; pct: number };
 type By = "month" | "quarter" | "year";
@@ -66,12 +66,12 @@ export function Trades({ accounts, positions, tx }: { accounts: Account[]; posit
       <label><span>To</span><input type="date" value={b} min={a || undefined} onChange={(e) => setB(e.target.value)} /></label>
       {filtered && <button className="btn sm" onClick={() => { setAcct("all"); setSym(""); setA(""); setB(""); }}>Clear</button>}
     </section>
-    <div className="grid k4">
-      <Stat t="Realized profit" v={usd(total)} s={`average win ${usd(mean(won))}, loss ${usd(mean(lost))}`} tone={total > 0 ? "up" : total < 0 ? "down" : undefined} />
-      <Stat t="Win rate" v={rows.length ? pct(won.length / rows.length, 0, false) : "—"} s={`${won.length} won, ${lost.length} lost`} />
-      <Stat t="Average hold" v={rows.length ? `${Math.round(rows.reduce((s, r) => s + held(r), 0) / rows.length)} days` : "—"} s="from buying to selling" />
-      <Stat t="Trades closed" v={String(rows.length)} s={rows.length ? `${day(rows[rows.length - 1].to)} to ${day(rows[0].to)}` : "none for this filter"} />
-    </div>
+    <Stats rows={[
+      ["Realized profit", usd(total), `average win ${usd(mean(won))}, loss ${usd(mean(lost))}`, total > 0 ? "up" : total < 0 ? "down" : undefined],
+      ["Win rate", rows.length ? pct(won.length / rows.length, 0, false) : "—", `${won.length} won, ${lost.length} lost`],
+      ["Average hold", rows.length ? `${Math.round(rows.reduce((s, r) => s + held(r), 0) / rows.length)} days` : "—", "from buying to selling"],
+      ["Trades closed", String(rows.length), rows.length ? `${day(rows[rows.length - 1].to)} to ${day(rows[0].to)}` : "none for this filter"],
+    ]} />
     <div className="tcharts"><ByPeriod rows={rows} /><BySymbol rows={rows} /></div>
     <section className="v2card">
       {view === "trips" && (rows.length ? <table className="t"><thead><tr><th>Stock</th><th>Bought</th><th>Sold</th><th>Held</th><th>Strategy</th><th className="r">Result</th></tr></thead>
@@ -88,10 +88,6 @@ export function Trades({ accounts, positions, tx }: { accounts: Account[]; posit
   </>;
 }
 const None = ({ t }: { t: string }) => <div className="mut" style={{ padding: 20, textAlign: "center" }}>{t}</div>;
-function Stat({ t, v, s, tone }: { t: string; v: string; s: string; tone?: "up" | "down" }) {
-  return <section className="v2card"><span className="v2lbl">{t}</span><span className={"v2big " + (tone ?? "")} style={{ fontSize: 26 }}>{v}</span><span className="mut" style={{ fontSize: 12.5 }}>{s}</span></section>;
-}
-
 /** Bars read on the left axis, the running total on the right one. Both axes share the same zero line. */
 function ByPeriod({ rows }: { rows: Trip[] }) {
   const [by, setBy] = useState<By>("month"), [at, setAt] = useState<number | null>(null);

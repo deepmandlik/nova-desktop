@@ -39,6 +39,8 @@ import { alertLineStyle } from './alert-line-style.js';
 import { ScriptEditor } from './script-editor.js';
 import { StrategyTester } from './strategy-tester.js';
 import { createDesk } from './nova/desk.js';
+import { arrange, createShell, IN_TABS, layoutMenuHtml } from './nova/shell.js';
+import { initPanelSize } from './nova/panel-size.js';
 import { scriptStore, TEMPLATES } from './scripts.js';
 import { createNoticeLimiter, noticeMessage } from './script-notices.js';
 import {
@@ -54,6 +56,7 @@ import { chosenZone, utcSuffix } from './time-display.js';
 import { tdCheckKey } from './twelvedata.js';
 import { checkForUpdate } from './update.js';
 import { initHistoryUI, openHistorySettings } from './history-ui.js';
+import { historyReady, historyStatus, saveHistorySettings, deleteHistory, formatBytes } from './history.js';
 import { createMcpBridge, mcpEnabled, setMcpEnabled, mcpSetupText } from './mcp-bridge.js';
 import { Screener } from './screener.js';
 import { NewsPanel } from './news.js';
@@ -175,6 +178,8 @@ function applyHash(state, hash) {
 // the crosshair on.
 const DEFAULT_SYNC = { symbol: false, interval: false, crosshair: true };
 
+arrange(); // inside the Nova app's tabs: the parts of the page move to their places first
+
 function loadWorkspace() {
   const hash = new URLSearchParams(location.hash.slice(1));
   if (POPOUT) {
@@ -207,6 +212,7 @@ function writeWorkspace() {
   if (writeBlocked('wickline.workspace')) return;
   ws.charts = ws.charts.map((s, i) => views[i]?.state || s);
   if (!POPOUT) store.set('workspace', ws);
+  shell?.changed();
   const a = activeView?.state;
   if (!a) return;
   const hash = POPOUT
@@ -220,6 +226,9 @@ function writeWorkspace() {
 // ---------------------------------------------------------------------------
 
 let desk = null; // Nova's panel (js/nova/desk.js), made at the end of the boot
+let shell = null; // the Nova app's tabs around this page (js/nova/shell.js)
+/** A stock picked in a list: on the chart, or in a chart tab when the list is a page of its own. */
+const pickStock = (full) => { if (shell?.page) shell.pick(full); else activeView?.setSymbol(full); };
 const chartsEl = $('#charts');
 const views = [];
 let activeView = null;
@@ -260,7 +269,8 @@ function createView(state) {
     onQuickTrade: (x, side, qty) => { setActive(x); trading.quickTrade(x, side, qty); },
     onQuickQty: (x, qty) => trading.setQty(qty, x.state.symbol),
     onCrosshair: syncCrosshair,
-    onSymbol: (x, full) => chartChanged('symbol', x, full),
+    onSymbol: (x, full) => { panelSize.small(PICKS_FOR_CHART); chartChanged('symbol', x, full); },
+    onScaleMoved: (x) => { if (x === activeView) syncHeader(); },
     onTimeframe: (x, tf) => chartChanged('interval', x, tf),
     onScaleMenu: (x, px, py) => { setActive(x); scaleMenu.openAt(px, py); },
     onToolChange: (x, tool) => { if (x === activeView) setToolUI(tool); },
@@ -655,7 +665,8 @@ function syncHeader() {
   // regardless of the stored choice (see ChartView.scaleModeApplied).
   const mode = v.scaleModeApplied ? v.scaleModeApplied() : (v.state.scaleMode || 'normal');
   for (const b of $('#scale-seg').querySelectorAll('[data-scale]')) {
-    const on = b.dataset.scale === (mode === 'normal' ? 'auto' : mode);
+    // "Auto" is on only while the prices fit themselves; after a move by hand one press fits them again.
+    const on = mode === 'normal' ? b.dataset.scale === 'auto' && (v.fitsPrices?.() ?? true) : b.dataset.scale === mode;
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', String(on));
   }
@@ -863,6 +874,31 @@ async function saveProxySettings() {
   status.className = 'form-note set-status bad';
   if (next.mode === 'manual') $('#set-proxy-server').focus();
   return false;
+}
+
+// The same settings on the app's own Settings page. Each change is saved at once.
+async function appPrefs() {
+  const c = palette(), mcp = hasMcp() ? await mcpEnabled().catch(() => null) : null, h = await historyReady().then((ok) => (ok ? historyStatus() : null)).catch(() => null);
+  return { types: [...$('#chart-type').options].map((o) => ({ value: o.value, label: o.textContent })), type: activeView?.state.chartType || 'candles', up: c.up, down: c.down, custom: isCustomized(currentMode()), logos: logosShown(),
+    tz: settings.chartTimeZone, zones: [...$('#set-tz').options].map((o) => ({ value: o.value, label: o.dataset.label || o.textContent })), future: settings.futureBars, ranges: settings.rangeBar, ...eventsShown(),
+    mcp, mcpText: mcp ? await mcpSetupText().catch(() => null) : null, history: h && { auto: !!h.auto, cap: h.capGB, caps: [1, 2, 5, 10, 20, 50], used: formatBytes(h.totalBytes || 0, locale) } };
+}
+async function setAppPref(key, v) {
+  if (key === 'type' && [...$('#chart-type').options].some((o) => o.value === v)) activeView?.setChartType(v);
+  if ((key === 'up' || key === 'down') && /^#[0-9a-f]{6}$/i.test(v)) setColor(key, v);
+  if (key === 'colours') resetColors();
+  if (key === 'logos') showLogos(!!v);
+  if (['earnings', 'dividends', 'splits'].includes(key)) setEventsShown({ ...eventsShown(), [key]: !!v });
+  if (key === 'ranges') { settings.set('rangeBar', !!v); $('#range-row').hidden = !v; }
+  if (key === 'mcp' && hasMcp()) mcpBridge?.setEnabled(await setMcpEnabled(!!v));
+  if (key === 'historyAuto') await saveHistorySettings({ auto: !!v });
+  if (key === 'historyCap' && Number(v) > 0) await saveHistorySettings({ capGB: Number(v) });
+  if (key === 'historyDelete') await deleteHistory();
+  if (key === 'export') $('#set-export').click();
+  if (key === 'import') openSettings('general');
+  // These two change how every chart is built, so the desk starts again with them.
+  if (key === 'tz' && [...$('#set-tz').options].some((o) => o.value === v)) { settings.set('chartTimeZone', v); location.reload(); }
+  if (key === 'future') { settings.set('futureBars', futureBarsSetting(v)); location.reload(); }
 }
 
 $('#settings-btn').addEventListener('click', () => openSettings());
@@ -1116,6 +1152,11 @@ function renderLayoutMenu() {
   $('#layout-btn').title = linked ? t('app.hdr.layoutTipSynced') : t('app.hdr.layoutTip');
   const check = (kind, label, hint) => `<label class="menu-check" title="${esc(hint)}">
       <input type="checkbox" data-sync="${kind}"${sync[kind] ? ' checked' : ''}><span>${esc(label)}</span></label>`;
+  if (shell) {
+    layoutMenu.innerHTML = layoutMenuHtml({ ws, layouts: LAYOUTS, layoutIcon, check, savedHtml: savedListHtml({
+      items: templates.list('layout').map((e) => ({ id: e.id, name: e.name, note: layoutOf(e.data.layout).title })), placeholder: 'Name for this layout', empty: '' }) });
+    return;
+  }
   // One row per chart count, a button for each shape.
   const counts = [...new Set(LAYOUTS.map((l) => l.n))];
   layoutMenu.innerHTML = `<div class="menu-title">${esc(t('app.charts'))}</div>`
@@ -1149,6 +1190,7 @@ function loadSavedLayout(entry, { quiet = false } = {}) {
   ws.charts = charts;
   ws.active = Math.max(0, Math.min(Number.isInteger(d.active) ? d.active : 0, layout.n - 1));
   ws.sync = { ...DEFAULT_SYNC, ...(d.sync && typeof d.sync === 'object' ? d.sync : {}) };
+  ws.ready = typeof d.ready === 'string' ? d.ready : null;
   if (d.sizes && typeof d.sizes === 'object') { savedSizes[layout.id] = d.sizes; store.set('layoutSizes', savedSizes); }
   applyLayout(layout.id);
   if (!quiet) toast(t('tpl.layoutLoaded', { name: entry.name }));
@@ -1159,6 +1201,7 @@ const MANY_LAYOUT = { 1: '1', 2: '2v', 3: '3v', 4: '4', 5: '5', 6: '6', 7: '7', 
 function openCharts(symbols) {
   const list = symbols.slice(0, 8), base = activeView?.state;
   if (!list.length || !base) return;
+  if (shell?.page) { shell.many(list); return; } // the Strategies page: they open in a chart tab
   // The first group remembers the charts that were open, so one press brings them back.
   if (!store.get('chartsBefore', null)) store.set('chartsBefore', layoutSnapshot({ ...ws, charts: views.map((v) => v.state) }, sizesEntry(layoutOf(ws.layout), paneSizes)));
   // Small charts: only the price and the strategy.
@@ -1210,9 +1253,11 @@ $('#layout-btn').addEventListener('click', () => {
   openMenu(layoutMenu, b.classList.contains('ovf') ? moreBtn : b); // picked from the "⋯" menu
 });
 layoutMenu.addEventListener('click', (e) => {
+  if (shell?.menu(e)) { layoutMenu.hidden = true; return; }
   const b = e.target.closest('[data-layout]');
   if (!b) return;
   layoutMenu.hidden = true;
+  ws.ready = null;
   applyLayout(b.dataset.layout);
 });
 layoutMenu.addEventListener('change', (e) => {
@@ -1609,7 +1654,7 @@ const trading = new TradingPanel({
   getView: () => activeView,
   getViews: () => views,
   toast,
-  onPick: (full) => activeView?.setSymbol(full),
+  onPick: pickStock,
   getWatchlist: () => watchSymbols,
   evaluate: !POPOUT,
 });
@@ -1624,18 +1669,18 @@ $('#rp-btn').addEventListener('click', () => {
 
 // Screener: rows open on the active chart.
 const screener = new Screener({
-  onPick: (full) => activeView?.setSymbol(full),
+  onPick: pickStock,
   getActiveSymbol: () => activeView?.state.symbol.replace(/^YAHOO:/, ''),
 });
 $('#sc-btn').addEventListener('click', () => screener.toggle());
 
 // Stock heatmap: tiles open on the active chart.
-const heatmap = new HeatmapPanel({ onPick: (full) => activeView?.setSymbol(full) });
+const heatmap = new HeatmapPanel({ onPick: pickStock });
 $('#hm-btn').addEventListener('click', () => heatmap.toggle());
 
 // News: tickers open on the active chart; the symbol tab follows the active chart.
 const newsPanel = new NewsPanel({
-  onPick: (full) => activeView?.setSymbol(full),
+  onPick: pickStock,
   getActiveSymbol: () => activeView?.state.symbol,
   getWatchlist: () => watchLists.flatMap((l) => l.list),
 });
@@ -1643,7 +1688,7 @@ $('#nw-btn').addEventListener('click', () => newsPanel.toggle());
 
 // Options: the option chain of the active chart's symbol; a contract opens its own chart there.
 const optionsPanel = new OptionsPanel({
-  onPick: (full) => activeView?.setSymbol(full),
+  onPick: pickStock,
   getActiveSymbol: () => activeView?.state.symbol,
 });
 $('#op-btn').addEventListener('click', () => optionsPanel.toggle());
@@ -1706,10 +1751,11 @@ const watchlistList = new QuoteList($('#wl-rows'), {
   useCredits: true,
 });
 
-const details = initDetails($('#wl-details'), () => activeView);
+const details = initDetails($('#wl-details'), () => activeView, IN_TABS ? () => shell?.company() : null);
 function setWatchlist(list) {
   watchSymbols = cleanList(list) || [];
   watchLists = updateList(watchLists, activeListId, { list: watchSymbols });
+  shell?.watched();
   saveWatchlists();
   watchlistList.setItems(watchSymbols.map((e) => (isSection(e)
     ? { section: sectionName(e), collapsed: collapsedSections.has(sectionName(e)) }
@@ -1819,9 +1865,10 @@ $('#mk-filter').addEventListener('input', (e) => {
 $('#mk-filter').addEventListener('keydown', (e) => e.stopPropagation());
 
 function showTab(tab) {
+  if (IN_TABS && tab === 'nova') { shell?.nova(true); return; } // it has its own place on the left
   store.set('sideTab', tab);
   document.querySelectorAll('.side-tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-  document.querySelectorAll('.side-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
+  document.querySelectorAll('.watchlist .side-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
   if (tab === 'markets') {
     if (marketsLoaded !== mkSelect.value) loadMarketGroup();
     else marketsList.resume();
@@ -2126,6 +2173,9 @@ $('#symbol-btn').addEventListener('click', () => openSymbolSearch());
 // Keyboard
 // ---------------------------------------------------------------------------
 
+// Panels where a click opens a stock on the chart: at full size they make room for it.
+const PICKS_FOR_CHART = ['screener', 'heatmap', 'tester', 'trading'];
+const panelSize = initPanelSize($('.workspace'));
 const isTyping = (e) => e.target instanceof Element && !!e.target.closest('input, textarea, select, [contenteditable]');
 const anyModal = () => !$('#search-modal').hidden || !indModal.hidden || !alertModal.hidden || !alertLineModal.hidden || !settingsModal.hidden;
 document.addEventListener('keydown', (e) => {
@@ -2140,6 +2190,7 @@ document.addEventListener('keydown', (e) => {
     if (settingsOpen()) { closeSettings(); return; }
     if (activeView?.cancelReplayPick()) { syncHeader(); return; }
     if (activeView?.cancelDrawing()) return;
+    if (panelSize.small()) return;
     if (desk?.leaveFull()) return;
     selectTool('cursor');
     return;
@@ -2216,10 +2267,21 @@ setWatchlist(watchSymbols);
 renderListPicker();
 renderAlerts();
 applyLayout(ws.layout);
+tester.onShowChart = () => { if (shell?.page) shell.toChart(); else panelSize.small(); };
 if (!POPOUT) desk = createDesk({
   getView: () => activeView, getViews: () => views, getWatchlist: () => symbolsOf(watchSymbols), showTab, toast, editor, tester, applyTheme, trading,
-  openCharts, backToCharts, chartsBefore: () => !!store.get('chartsBefore', null),
+  openCharts, backToCharts, chartsBefore: () => !!store.get('chartsBefore', null), closeNova: () => shell?.nova(false),
 });
+if (IN_TABS && !POPOUT) {
+  shell = createShell({
+    post: (type, more = {}) => window.parent.postMessage({ nova: 1, type, ...more }, '*'), getView: () => activeView, getViews: () => views, getWs: () => ws, desk: () => desk, showTab, openCharts, popout, editor, trading,
+    snapshot: () => ({ ...layoutSnapshot({ ...ws, charts: views.map((v) => v.state) }, sizesEntry(layoutOf(ws.layout), paneSizes)), ready: ws.ready ?? null }),
+    load: (data) => loadSavedLayout({ data }, { quiet: true }), clone: cloneChartState, getList: () => symbolsOf(watchSymbols),
+    prefs: appPrefs, setPref: setAppPref, alert: () => openAlertDialog(), settings: () => openSettings(), star: (full) => { const on = symbolsOf(watchSymbols).includes(full); setWatchlist(on ? watchSymbols.filter((s) => s !== full) : [...watchSymbols, full]); },
+    onPrice: (i) => i.type === 'script' || INDICATORS[i.type]?.overlay === true, panels: { screener, heatmap, news: newsPanel, options: optionsPanel, strategies: tester },
+  });
+  renderLayoutMenu();
+}
 dataMode().then((mode) => {
   modeNow = mode;
   if (mode === 'server') { watchlistList.render(); marketsList.render(); details.redraw(); } // logos come through the server
@@ -2227,7 +2289,7 @@ dataMode().then((mode) => {
   buildMarketSelect(mode === 'server');
   syncDataMode();
   syncHeader();
-  showTab(store.get('sideTab', 'nova'));
+  showTab(IN_TABS ? store.get('sideTab', 'watchlist').replace('nova', 'watchlist') : store.get('sideTab', 'nova'));
   if (hasMcp()) {
     mcpBridge = createMcpBridge({
       popout: POPOUT,

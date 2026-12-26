@@ -66,7 +66,7 @@ async function api(method: string, route: string, body?: unknown) {
 /** Only the chart may open its own windows. Any other link goes to the user's browser. */
 function guard(w: BrowserWindow) {
   w.webContents.setWindowOpenHandler(({ url }) => {
-    if (chartAt && url.startsWith(`${chartAt}/?popout=1`)) return { action: "allow", overrideBrowserWindowOptions: { width: 1100, height: 720, titleBarStyle: "default", backgroundColor: "#141414", webPreferences: { preload: undefined, contextIsolation: true, sandbox: true } } };
+    if (chartAt && url.startsWith(`${chartAt}/?popout=1`)) return { action: "allow", overrideBrowserWindowOptions: { width: 1100, height: 720, titleBarStyle: "default", backgroundColor: "#1E1E1E", webPreferences: { preload: undefined, contextIsolation: true, sandbox: true } } };
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
@@ -74,10 +74,16 @@ function guard(w: BrowserWindow) {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 1100, minHeight: 720, titleBarStyle: "hiddenInset", backgroundColor: "#FBFAF8",
+    width: 1440, height: 900, minWidth: 1100, minHeight: 720, titleBarStyle: "hiddenInset", backgroundColor: "#FCFCFD", trafficLightPosition: { x: 20, y: 17 },
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, additionalArguments: process.env.NOVA_DEV ? ["--nova-dev"] : [] },
   });
   guard(win);
+  // Tab keys work wherever the focus is, also inside the chart's frame.
+  win.webContents.on("before-input-event", (e, k) => {
+    if (k.type !== "keyDown" || k.isAutoRepeat || k.alt) return;
+    const key = k.key.toLowerCase(), what = k.meta && !k.shift ? { t: "new", w: "close" }[key] : k.control && key === "tab" ? (k.shift ? "prev" : "next") : undefined;
+    if (what) { e.preventDefault(); win?.webContents.send("tab:key", what); }
+  });
   // A chart moved to its own window follows the same rule.
   win.webContents.on("did-create-window", (w) => guard(w));
   if (process.env.NOVA_DEV) win.loadURL("http://localhost:5173");

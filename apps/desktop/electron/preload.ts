@@ -23,5 +23,6 @@ contextBridge.exposeInMainWorld("nova", {
   retry: () => ipcRenderer.invoke("app:retry"),
   log: () => ipcRenderer.invoke("app:log"),
   onEngineLost: (cb: (msg: string) => void) => { const h = (_: unknown, m: string) => cb(m); ipcRenderer.on("engine:lost", h); return () => ipcRenderer.removeListener("engine:lost", h); },
+  onKey: (cb: (k: string) => void) => { const h = (_: unknown, k: string) => cb(k); ipcRenderer.on("tab:key", h); return () => ipcRenderer.removeListener("tab:key", h); },
   dev: process.argv.includes("--nova-dev"),
 });
